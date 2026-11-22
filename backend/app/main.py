@@ -29,10 +29,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     app.state.engine = create_db_engine(settings)
     app.state.sessionmaker = create_sessionmaker(app.state.engine)
 
+    parser = LlmParser(settings)
     worker = IngestionWorker(
         app.state.sessionmaker,
         settings.upload_dir,
-        LlmParser(settings),
+        parser,
         partial(BgeEmbedder, settings.embedding_model),
     )
     app.state.ingestion_worker = worker
@@ -51,6 +52,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         worker_task.cancel()
         with suppress(asyncio.CancelledError):
             await worker_task
+    await parser.aclose()
     await app.state.engine.dispose()
 
 

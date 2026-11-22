@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import Settings
 from app.db.models import Chunk, Game, Rulebook
 from app.evaluation.metrics import Place, is_hit, ndcg, recall, reciprocal_rank
 from app.evaluation.questions import GoldenQuestion
@@ -48,13 +49,14 @@ async def _places(session: AsyncSession, game_ids: list[int]) -> dict[int, Place
 async def evaluate_question(
     session: AsyncSession,
     embedder: Embedder,
+    settings: Settings,
     question: GoldenQuestion,
-    k: int,
 ) -> QuestionResult:
-    """Search the question's game family and score the top k results."""
+    """Search the question's game family and score the results (the top `search_results`)."""
+    k = settings.search_results
     game_ids = await family_game_ids(session, question.game)
     places = await _places(session, game_ids)
-    results = await hybrid_search(session, embedder, question.question, game_ids, limit=k)
+    results = await hybrid_search(session, embedder, settings, question.question, game_ids)
     top = [places[result.chunk_id] for result in results]
     hits = [is_hit(place, question.expected) for place in top]
     relevant_count = sum(is_hit(place, question.expected) for place in places.values())

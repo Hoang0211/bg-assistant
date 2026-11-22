@@ -32,6 +32,7 @@ class FakeLLMProvider:
     def __init__(self, replies: Sequence[Reply]) -> None:
         self._replies = list(replies)
         self.calls: list[Call] = []
+        self.closed = False
 
     def _next(self) -> Reply:
         if not self._replies:
@@ -72,3 +73,6 @@ class FakeLLMProvider:
         if not isinstance(reply, schema):
             raise TypeError(f"the scripted reply isn't a {schema.__name__}: {reply!r}")
         return StructuredCompletion(value=reply, complete=True, usage=Usage(0, 0, 0, 0))
+
+    async def aclose(self) -> None:
+        self.closed = True

@@ -133,9 +133,7 @@ async def check_answer(
 ) -> AnswerResult:
     """Search the question's game family with hybrid search, answer from the top, judge it."""
     game_ids = await family_game_ids(session, question.game)
-    results = await hybrid_search(
-        session, embedder, question.question, game_ids, limit=settings.search_results
-    )
+    results = await hybrid_search(session, embedder, settings, question.question, game_ids)
     answer = await answer_question(llm, settings, question.question, results)
     if not answer.complete:
         logger.warning("%s's answer was cut off at the output-token cap", question.id)

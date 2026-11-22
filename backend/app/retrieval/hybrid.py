@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import get_settings
+from app.config import Settings
 from app.db.models import Chunk, Game
 from app.ingestion.embedder import Embedder
 
@@ -31,9 +31,10 @@ async def vector_search(
     ids = await session.scalars(
         select(Chunk.id)
         .where(Chunk.game_id.in_(game_ids))
-        # Chunk.id breaks ties and keeps the search exact: the HNSW index can only order by
-        # distance alone, so it can't serve this ORDER BY. If it did, it would apply the game
-        # filter after its nearest neighbours and could leave too few.
+        # Exact, with no vector index: an approximate (HNSW) index would apply the game filter
+        # after picking its nearest neighbours and could leave too few. Chunk.id breaks ties,
+        # which also keeps Postgres off such an index if one is ever added: it orders by
+        # distance alone, so it can't serve this ORDER BY.
         .order_by(Chunk.embedding.cosine_distance(query_vector), Chunk.id)
         .limit(limit)
     )
@@ -87,17 +88,16 @@ async def _load(session: AsyncSession, chunk_ids: list[int]) -> list[SearchResul
 
 
 async def hybrid_search(
-    session: AsyncSession, embedder: Embedder, query: str, game_ids: list[int], limit: int
+    session: AsyncSession, embedder: Embedder, settings: Settings, query: str, game_ids: list[int]
 ) -> list[SearchResult]:
     """The given games' chunks that best answer the query, best first: what chat and the eval use.
 
     Vector search and full-text search each pick their candidates, and Reciprocal Rank Fusion
-    merges the two rankings.
+    merges the two rankings; the settings give the counts, and how many chunks come back.
     """
-    settings = get_settings()
     # Embedding runs the model, so it's kept off the event loop.
     query_vector = await asyncio.to_thread(embedder.embed_query, query)
     vector_ids = await vector_search(session, query_vector, game_ids, settings.vector_candidates)
     text_ids = await full_text_search(session, query, game_ids, settings.full_text_candidates)
     fused = reciprocal_rank_fusion([vector_ids, text_ids], settings.rrf_k)
-    return await _load(session, fused[:limit])
+    return await _load(session, fused[: settings.search_results])

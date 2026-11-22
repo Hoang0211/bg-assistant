@@ -7,12 +7,14 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app import cli
 from app.cli import _eval_settings, _parser, reindex
 from app.config import Settings
 from app.db.models import Chunk, Game, Rulebook, RulebookStatus
 from app.ingestion.elements import Element, ElementKind
 from app.ingestion.embedder import FakeEmbedder
-from app.ingestion.parsers import FakeParser
+from app.ingestion.parsers import FakeParser, LlmParser
+from app.llm.fake import FakeLLMProvider
 from tests.helpers import DeletingParser, FailingParser, make_pdf
 
 ELEMENTS = [Element(ElementKind.HEADING, "Setup", 1), Element(ElementKind.PARAGRAPH, "Roll.", 1)]
@@ -159,6 +161,24 @@ def test_eval_settings_point_at_the_eval_database() -> None:
     assert eval_settings.database_url == (
         "postgresql+psycopg://bg:secret@localhost:5432/bg_assistant_eval"
     )
+
+
+async def test_reindex_command_closes_the_parsers_provider(
+    database_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    llm = FakeLLMProvider([])
+
+    def parser(settings: Settings) -> LlmParser:
+        return LlmParser(settings, llm)
+
+    monkeypatch.setattr(cli, "LlmParser", parser)
+    monkeypatch.setattr(cli, "BgeEmbedder", lambda model: FakeEmbedder())
+    settings = Settings(database_url=database_url, upload_dir=tmp_path)
+
+    # Game 0 doesn't exist, so nothing in the shared test database is ingested.
+    await cli._reindex(settings, game_id=0, reparse=False)
+
+    assert llm.closed
 
 
 def test_cli_runs_as_a_module() -> None:

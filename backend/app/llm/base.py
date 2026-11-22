@@ -67,6 +67,10 @@ class LLMProvider(Protocol):
         """A reply that the API guarantees matches the schema (OpenAI's structured outputs)."""
         ...
 
+    async def aclose(self) -> None:
+        """Close the provider's connections; call it once the provider is no longer needed."""
+        ...
+
 
 def create_llm_provider(settings: Settings) -> LLMProvider:
     """The provider the settings choose: OpenAI, or the fake one, which tests always get."""

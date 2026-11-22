@@ -117,16 +117,18 @@ def _eval_settings(settings: Settings) -> Settings:
 
 async def _reindex(settings: Settings, game_id: int | None, reparse: bool) -> int:
     engine = create_db_engine(settings)
+    parser = LlmParser(settings)
     try:
         failed = await reindex(
             create_sessionmaker(engine),
             settings.upload_dir,
-            LlmParser(settings),
+            parser,
             BgeEmbedder(settings.embedding_model),
             game_id,
             reparse,
         )
     finally:
+        await parser.aclose()
         await engine.dispose()
     return 1 if failed else 0
 
@@ -134,6 +136,7 @@ async def _reindex(settings: Settings, game_id: int | None, reparse: bool) -> in
 async def _eval_ingest(settings: Settings, reparse: bool) -> int:
     """Replace the eval database's games with the eval library and ingest its rulebooks."""
     engine = create_db_engine(settings)
+    parser = LlmParser(settings)
     try:
         sessionmaker = create_sessionmaker(engine)
         async with sessionmaker() as session:
@@ -142,11 +145,12 @@ async def _eval_ingest(settings: Settings, reparse: bool) -> int:
         failed = await reindex(
             sessionmaker,
             settings.eval_rulebooks_dir,
-            LlmParser(settings),
+            parser,
             BgeEmbedder(settings.embedding_model),
             reparse=reparse,
         )
     finally:
+        await parser.aclose()
         await engine.dispose()
     return 1 if failed else 0
 
@@ -166,7 +170,7 @@ async def _eval(settings: Settings) -> int:
     try:
         async with create_sessionmaker(engine)() as session:
             results = [
-                await evaluate_question(session, embedder, question, settings.search_results)
+                await evaluate_question(session, embedder, settings, question)
                 for question in questions
             ]
             chunk_count = await session.scalar(select(func.count()).select_from(Chunk))
@@ -223,6 +227,7 @@ async def _eval_answers(settings: Settings) -> int:
                 print(f"{question.id}: {result.verdict}")
                 results.append(result)
     finally:
+        await llm.aclose()
         await engine.dispose()
     now = datetime.now()
     report = format_answer_report(results, settings, now)

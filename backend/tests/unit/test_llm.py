@@ -217,12 +217,23 @@ async def test_openai_provider_returns_the_parsed_object_and_usage(parsed: _Repl
 
 
 async def test_openai_provider_returns_no_object_for_a_reply_cut_off_mid_object() -> None:
-    try:
+    with pytest.raises(ValidationError) as cut_off:
         _Reply.model_validate_json('{"answer": "5')
-    except ValidationError as error:
-        cut_off = error
-    provider, _ = _openai_provider(_response("", "incomplete"), cut_off)
+    provider, _ = _openai_provider(_response("", "incomplete"), cut_off.value)
 
     completion = await provider.complete_structured("gpt-test", "", [], _Reply, 800, "low")
 
     assert completion == StructuredCompletion(None, False, Usage(0, 0, 0, 0))
+
+
+async def test_openai_provider_aclose_closes_its_client() -> None:
+    closed: list[bool] = []
+
+    async def close() -> None:
+        closed.append(True)
+
+    provider = OpenAIProvider(cast(AsyncOpenAI, SimpleNamespace(close=close)))
+
+    await provider.aclose()
+
+    assert closed == [True]

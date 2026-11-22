@@ -174,11 +174,7 @@ class Chunk(Base):
         ),
         CheckConstraint("page_start >= 1", name="page_start_positive"),
         CheckConstraint("page_end >= page_start", name="page_range"),
-        Index(
-            "ix_chunks_embedding",
-            "embedding",
-            postgresql_using="hnsw",
-            postgresql_ops={"embedding": "vector_cosine_ops"},
-        ),
+        # No vector index on embedding: every search is scoped to a few games and stays exact
+        # (the comment in vector_search, app/retrieval/hybrid.py, says why).
         Index("ix_chunks_tsv", "tsv", postgresql_using="gin"),
     )

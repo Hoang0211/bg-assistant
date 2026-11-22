@@ -89,3 +89,8 @@ class OpenAIProvider:
             complete=response.status == "completed",
             usage=_usage(response),
         )
+
+    async def aclose(self) -> None:
+        # Left open, the client's connections are closed by the garbage collector after the event
+        # loop has stopped, which prints "Event loop is closed" errors on Windows.
+        await self._client.close()
