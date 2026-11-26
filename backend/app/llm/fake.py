@@ -1,15 +1,26 @@
 """An LLM provider for tests: scripted replies, no API key, no network."""
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, cast
 
+from langchain_core.messages import BaseMessage
 from pydantic import BaseModel
 
-from app.llm.base import Completion, Part, ReasoningEffort, StructuredCompletion, Usage
+from app.llm.base import (
+    ChatReply,
+    Completion,
+    Part,
+    ReasoningEffort,
+    StructuredCompletion,
+    TextHandler,
+    Tool,
+    Usage,
+)
 
-# A scripted reply: a finished completion's text or object, or a whole completion as it is.
-Reply = str | Completion | BaseModel | StructuredCompletion[Any]
+# A scripted reply: a finished reply's text or object, or a whole reply as it is.
+Reply = str | Completion | BaseModel | StructuredCompletion[Any] | ChatReply
 
 
 @dataclass(frozen=True)
@@ -22,16 +33,34 @@ class Call:
     schema: type[BaseModel] | None = None  # set for a structured call
 
 
+@dataclass(frozen=True)
+class ChatCall:
+    model: str
+    instructions: str
+    messages: list[BaseMessage]
+    tools: list[Tool]
+    max_output_tokens: int
+    reasoning_effort: ReasoningEffort
+    web_search: bool
+
+
+# Each word with the spaces after it: how the fake streams a reply's text.
+_PIECE = re.compile(r"\s*\S+\s*")
+
+
 class FakeLLMProvider:
     """Returns the scripted replies in order and records each call, so tests can check them.
 
     `complete` takes text or a Completion; `complete_structured` takes an object of the schema
-    asked for, or a StructuredCompletion. Each is returned as a finished reply, or as it is.
+    asked for, or a StructuredCompletion; `chat` takes text or a ChatReply, and streams its text
+    a word at a time. Each is returned as a finished reply, or as it is. `calls` records the
+    complete and complete_structured calls, and `chat_calls` the chat calls.
     """
 
     def __init__(self, replies: Sequence[Reply]) -> None:
         self._replies = list(replies)
         self.calls: list[Call] = []
+        self.chat_calls: list[ChatCall] = []
         self.closed = False
 
     def _next(self) -> Reply:
@@ -73,6 +102,37 @@ class FakeLLMProvider:
         if not isinstance(reply, schema):
             raise TypeError(f"the scripted reply isn't a {schema.__name__}: {reply!r}")
         return StructuredCompletion(value=reply, complete=True, usage=Usage(0, 0, 0, 0))
+
+    async def chat(
+        self,
+        model: str,
+        instructions: str,
+        messages: Sequence[BaseMessage],
+        tools: Sequence[Tool],
+        max_output_tokens: int,
+        reasoning_effort: ReasoningEffort,
+        on_text: TextHandler,
+        web_search: bool = False,
+    ) -> ChatReply:
+        self.chat_calls.append(
+            ChatCall(
+                model,
+                instructions,
+                list(messages),
+                list(tools),
+                max_output_tokens,
+                reasoning_effort,
+                web_search,
+            )
+        )
+        reply = self._next()
+        if isinstance(reply, str):
+            reply = ChatReply(text=reply, complete=True, usage=Usage(0, 0, 0, 0))
+        if not isinstance(reply, ChatReply):
+            raise TypeError(f"the scripted reply for chat() isn't text or a ChatReply: {reply!r}")
+        for piece in _PIECE.findall(reply.text):
+            on_text(piece)
+        return reply
 
     async def aclose(self) -> None:
         self.closed = True

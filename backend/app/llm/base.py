@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, Protocol
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from pydantic import BaseModel
 
 if TYPE_CHECKING:
-    # Only for the annotation: config.py imports ReasoningEffort from here.
+    # Only for the annotations: config.py imports ReasoningEffort from here, and LangChain's
+    # message types take most of a second to import.
+    from langchain_core.messages import BaseMessage
+
     from app.config import Settings
 
 ReasoningEffort = Literal["none", "low", "medium", "high"]
@@ -45,6 +49,43 @@ class StructuredCompletion[T: BaseModel]:
     usage: Usage
 
 
+@dataclass(frozen=True)
+class Tool:
+    """A function the model may call; its description tells the model when to call it."""
+
+    name: str
+    description: str
+    schema: type[BaseModel]  # the arguments; the API makes every call match it (strict mode)
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    id: str  # the tool's result is sent back with this id
+    name: str
+    arguments: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class WebSource:
+    title: str
+    url: str
+
+
+@dataclass(frozen=True)
+class ChatReply:
+    """One model turn in a conversation: text, tool calls, or both."""
+
+    text: str
+    complete: bool  # False when the output-token cap cut the reply off
+    usage: Usage
+    tool_calls: list[ToolCall] = field(default_factory=list)
+    web_sources: list[WebSource] = field(default_factory=list)  # the pages a web search cited
+
+
+# Called with each piece of a reply's text as it arrives.
+TextHandler = Callable[[str], None]
+
+
 class LLMProvider(Protocol):
     async def complete(
         self,
@@ -65,6 +106,23 @@ class LLMProvider(Protocol):
         reasoning_effort: ReasoningEffort,
     ) -> StructuredCompletion[T]:
         """A reply that the API guarantees matches the schema (OpenAI's structured outputs)."""
+        ...
+
+    async def chat(
+        self,
+        model: str,
+        instructions: str,
+        messages: Sequence[BaseMessage],
+        tools: Sequence[Tool],
+        max_output_tokens: int,
+        reasoning_effort: ReasoningEffort,
+        on_text: TextHandler,
+        web_search: bool = False,
+    ) -> ChatReply:
+        """The model's next turn in the conversation, with its text streamed to `on_text`.
+
+        With `web_search`, the model may search the web, and the reply lists the pages it cited.
+        """
         ...
 
     async def aclose(self) -> None:
