@@ -61,6 +61,9 @@ class Settings(BaseSettings):
     # Chunks a search returns: the ones sent to the LLM, and the ones the eval scores.
     search_results: int = 5
 
+    # Games a recommendation request returns, for the LLM to explain.
+    recommendation_results: int = 5
+
     # "openai", or "fake" for scripted replies with no API key (tests always use it).
     llm_provider: Literal["openai", "fake"] = "openai"
     openai_api_key: SecretStr = SecretStr("")  # set in .env only

@@ -60,7 +60,8 @@ bg-assistant/
 │  │  │                   (Markdown → typed elements), parsers.py (the LLM parser, and a fake
 │  │  │                   for tests), chunker.py, embedder.py, quality.py (parse report),
 │  │  │                   pipeline.py, jobs.py
-│  │  ├─ retrieval/       hybrid.py (vector + full-text, RRF: the search chat and the eval use)
+│  │  ├─ retrieval/       hybrid.py (vector + full-text, RRF: the search chat and the eval use),
+│  │  │                   recommend.py (the games that fit a recommendation request)
 │  │  ├─ evaluation/      library.py, database.py (the eval database), questions.py, metrics.py,
 │  │  │                   retrieval.py (scores each question), report.py, text_overlap.py
 │  │  │                   (text kept per page), answers.py (the answer check)
@@ -182,9 +183,9 @@ START → router ─┬─ recommendation → extract_filters → query_games �
 
 ### Recommendation path (no RAG)
 
-1. The LLM extracts a `GameFilter`: `players`, `genres[]`, `max_play_time`, `min_age`, `include_expansions` (default false) and free-text `mood` keywords.
-2. `recommend.py` turns the filter into one SQLAlchemy query: player count within min/max, genre array overlap, play time limit (which end of the min/max range to compare is decided in milestone 6), mood keywords via pg_trgm and full-text search over descriptions, ranked by how many criteria match.
-3. With no match, filters are relaxed one at a time (play time, then genre) and the answer says which. With no criteria at all, the `clarify` node asks, with quick options.
+1. The LLM extracts a `RecommendationFilter`: `players`, `max_play_time`, `youngest_age`, `genres[]`, `mood` keywords and `include_expansions`. Every field is required, with null or an empty list for "not said", since OpenAI's strict mode accepts no other defaults.
+2. `retrieval/recommend.py` turns the filter into one SQLAlchemy query. Player count, play time, age and genres are filters: the player count within the game's range, the game's longest play time within the limit (so "under an hour" leaves out a 60–120 minute game), the game's minimum age at most the youngest player's, and any of the genres, ignoring case. A game whose value for a filter is unknown doesn't match it. Results are ranked by how many of the genres they have, then by the mood words in their descriptions (full-text search, which only ranks, so it never leaves a game out), then by name, and the top `recommendation_results` are kept.
+3. With no match, filters are relaxed one at a time (play time, then genre) and the answer says which; player count and age are never relaxed. With no criteria at all, the `clarify` node asks, with quick options.
 4. The LLM explains each pick using only the returned rows, so it never invents games. A `recommendations` event sends game cards that link to each game.
 
 ### Rules path (agentic RAG)
@@ -229,7 +230,7 @@ The `rules_agent` node calls `chat_model` with four tools. Conditional edges sen
 Tests are written with each feature, not at the end. A milestone is done only when its tests pass, CI is green and coverage is at least 80%. A bug gets a regression test before its fix.
 
 **Backend**
-- **Unit tests:** the chunker on hand-built element lists, prefixes, RRF, prompt building, schema validation, `GameFilter` → SQL with relaxation, the expansion rules, and graph tests with `InMemorySaver` and `FakeLLMProvider` (each route, the step limit, interrupt and resume, scope changes, and web search yes, no and turned off).
+- **Unit tests:** the chunker on hand-built element lists, prefixes, RRF, prompt building, schema validation, `RecommendationFilter` → SQL with relaxation, the expansion rules, and graph tests with `InMemorySaver` and `FakeLLMProvider` (each route, the step limit, interrupt and resume, scope changes, and web search yes, no and turned off).
 - **Integration tests:** a testcontainers pgvector database, with a test that the migrations match the models (`alembic check`); the API through httpx `AsyncClient` (including message → interrupt → resume with the Postgres checkpointer; rulebook uploads, where every rejection leaves no row and no file; moving and deleting rulebooks; range requests on the file; reindex transactions); ingestion end to end on a generated PDF, with the model's page Markdown scripted and the real chunker, embedder and database; the ingestion worker run directly against the test database, while the app's own worker is off in tests (`RUN_INGESTION_WORKER=false`), so starting the app never ingests the dev database's rulebooks.
 - **Guard against real LLM calls:** pytest's environment forces `LLM_PROVIDER=fake`, clears `OPENAI_API_KEY` and turns LangSmith off; `pytest-socket` blocks all network access except localhost. A test that reaches for OpenAI fails instead of spending credit.
 - **Live tests:** a few tests marked `live`, one per real call type, check that OpenAI accepts the strict schemas and tool definitions. They're skipped by default and run with `just test-live`.
