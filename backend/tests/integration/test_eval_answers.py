@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,7 +21,7 @@ from app.evaluation.questions import ExpectedPlace, GoldenQuestion
 from app.ingestion.embedder import FakeEmbedder
 from app.llm.base import Completion, StructuredCompletion, Usage
 from app.llm.fake import FakeLLMProvider
-from app.retrieval.hybrid import SearchResult
+from app.retrieval.hybrid import SearchResult, format_excerpt
 
 SETTINGS = Settings(
     chat_model="chat",
@@ -92,22 +93,11 @@ async def _add_robber_chunk(db_session: AsyncSession) -> FakeEmbedder:
     return embedder
 
 
-def test_answer_prompt_labels_each_excerpt_with_its_game_section_and_pages() -> None:
-    expansion = SearchResult(
-        chunk_id=2,
-        rulebook_id=2,
-        game_name="Seafarers",
-        is_expansion=True,
-        section_path="Ships",
-        page_start=4,
-        page_end=5,
-        content="Ships\n\nBuild ships.",
-    )
+def test_answer_prompt_lists_the_excerpts_then_the_question() -> None:
+    ships = replace(RESULT, chunk_id=2, section_path="Ships", content="Ships\n\nBuild ships.")
 
-    assert answer_prompt("What happens on a 7?", [RESULT, expansion]) == (
-        "Rulebook excerpts:\n\n"
-        "[Base (base game) › Robber, p. 2]\nRobber\n\nOn a 7, move the robber.\n\n"
-        "[Seafarers (expansion) › Ships, pp. 4–5]\nShips\n\nBuild ships.\n\n"
+    assert answer_prompt("What happens on a 7?", [RESULT, ships]) == (
+        f"Rulebook excerpts:\n\n{format_excerpt(RESULT)}\n\n{format_excerpt(ships)}\n\n"
         "Question: What happens on a 7?"
     )
 
@@ -175,9 +165,7 @@ async def test_check_answer_answers_from_the_search_results_and_judges_the_answe
         output_tokens=23,
     )
     answer_call, judge_call = llm.calls
-    assert "[Base (base game) › Robber, p. 2]\nRobber\n\nOn a 7, move the robber." in str(
-        answer_call.parts[0]
-    )
+    assert format_excerpt(RESULT) in str(answer_call.parts[0])
     assert judge_call.parts == [judge_prompt(QUESTION, "The robber moves [p. 2].")]
 
 

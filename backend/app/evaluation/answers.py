@@ -13,7 +13,7 @@ from app.evaluation.questions import GoldenQuestion
 from app.evaluation.retrieval import family_game_ids
 from app.ingestion.embedder import Embedder
 from app.llm.base import Completion, LLMProvider, StructuredCompletion
-from app.retrieval.hybrid import SearchResult, hybrid_search
+from app.retrieval.hybrid import SearchResult, format_excerpt, hybrid_search
 
 logger = logging.getLogger(__name__)
 
@@ -45,20 +45,9 @@ question. Each excerpt starts with its game, section and pages in square bracket
 answer from general knowledge."""
 
 
-def _pages(result: SearchResult) -> str:
-    if result.page_start == result.page_end:
-        return f"p. {result.page_start}"
-    return f"pp. {result.page_start}–{result.page_end}"
-
-
-def _excerpt(result: SearchResult) -> str:
-    kind = "expansion" if result.is_expansion else "base game"
-    label = f"{result.game_name} ({kind}) › {result.section_path}, {_pages(result)}"
-    return f"[{label}]\n{result.content}"
-
-
 def answer_prompt(question: str, results: list[SearchResult]) -> str:
-    excerpts = "\n\n".join(_excerpt(result) for result in results)
+    # The same excerpts as chat's search_rules tool gives the agent.
+    excerpts = "\n\n".join(format_excerpt(result) for result in results)
     return f"Rulebook excerpts:\n\n{excerpts}\n\nQuestion: {question}"
 
 

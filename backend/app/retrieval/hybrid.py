@@ -101,3 +101,16 @@ async def hybrid_search(
     text_ids = await full_text_search(session, query, game_ids, settings.full_text_candidates)
     fused = reciprocal_rank_fusion([vector_ids, text_ids], settings.rrf_k)
     return await _load(session, fused[: settings.search_results])
+
+
+def _pages(result: SearchResult) -> str:
+    if result.page_start == result.page_end:
+        return f"p. {result.page_start}"
+    return f"pp. {result.page_start}–{result.page_end}"
+
+
+def format_excerpt(result: SearchResult) -> str:
+    """A result as the model reads it: its game, section and pages in brackets, then its text."""
+    kind = "expansion" if result.is_expansion else "base game"
+    label = f"{result.game_name} ({kind}) › {result.section_path}, {_pages(result)}"
+    return f"[{label}]\n{result.content}"

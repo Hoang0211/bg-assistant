@@ -64,6 +64,15 @@ class Settings(BaseSettings):
     # Games a recommendation request returns, for the LLM to explain.
     recommendation_results: int = 5
 
+    # The rules agent's find_games: a game matches when the name and the query share enough
+    # letter triples (pg_trgm's word similarity, whichever way round is higher). Tried on
+    # 2026-11-26: real matches scored 0.62 or more, typos included ("splender"), and unrelated
+    # names 0.33 or less ("catan" against Carcassonne). Equal scores are ordered by the whole
+    # name's similarity, so "catan junior" puts Catan Junior before Catan. At most this many game
+    # families come back.
+    game_match_threshold: float = 0.5
+    game_candidates: int = 5
+
     # "openai", or "fake" for scripted replies with no API key (tests always use it).
     llm_provider: Literal["openai", "fake"] = "openai"
     openai_api_key: SecretStr = SecretStr("")  # set in .env only
