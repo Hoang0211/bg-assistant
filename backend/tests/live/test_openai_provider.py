@@ -92,6 +92,40 @@ async def test_openai_provider_chat_calls_a_tool_then_answers_from_its_result() 
     assert "".join(pieces) == answer.text
 
 
+async def test_openai_provider_chat_replies_after_tool_calls_with_no_tools_offered() -> None:
+    # A chat that had a rules question holds the agent's calls, and the nodes that answer
+    # anything else, or answer after the agent's last round, offer no tools.
+    settings = get_settings()
+    messages: list[BaseMessage] = [
+        HumanMessage("How many victory points win Catan?"),
+        AIMessage(
+            "",
+            tool_calls=[
+                {"id": "call_1", "name": "search_rules", "args": {"query": "victory points"}}
+            ],
+        ),
+        ToolMessage(
+            "[Catan › Victory, p. 3] The first player with 10 victory points on their turn wins.",
+            tool_call_id="call_1",
+        ),
+        AIMessage("10 victory points [Catan p. 3]."),
+        HumanMessage("Thanks!"),
+    ]
+
+    reply = await _provider().chat(
+        settings.fast_model,
+        "Reply briefly.",
+        messages,
+        [],
+        settings.fast_max_output_tokens,
+        settings.fast_reasoning_effort,
+        lambda _: None,
+    )
+
+    assert reply.complete
+    assert reply.text.strip()
+
+
 async def test_openai_provider_chat_searches_the_web_and_lists_the_pages_it_cites() -> None:
     settings = get_settings()
     pieces: list[str] = []

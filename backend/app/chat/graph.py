@@ -1,4 +1,4 @@
-"""The chat graph: a router, then the recommendation path or a plain reply."""
+"""The chat graph: a router, then the recommendation path, the rules agent or a plain reply."""
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
@@ -13,6 +13,7 @@ from app.chat.nodes.recommend import (
 )
 from app.chat.nodes.reply import reply
 from app.chat.nodes.router import route_message
+from app.chat.nodes.rules_agent import after_agent, clarify, rules_agent, run_tools
 from app.chat.state import ChatContext, ChatState, Route
 
 
@@ -33,13 +34,15 @@ def build_graph(
     builder.add_node("ask_players", ask_players)
     builder.add_node("query_games", query_games)
     builder.add_node("write_recommendation", write_recommendation)
+    builder.add_node("rules_agent", rules_agent)
+    builder.add_node("tools", run_tools)
+    builder.add_node("clarify", clarify)
 
     builder.add_edge(START, "router")
     builder.add_conditional_edges(
         "router",
         _after_router,
-        # Rules questions end here until the rules agent is added.
-        {"recommendation": "extract_filters", "rules_question": END, "other": "reply"},
+        {"recommendation": "extract_filters", "rules_question": "rules_agent", "other": "reply"},
     )
     builder.add_conditional_edges("extract_filters", after_filters)
     # The answer goes back through the router: "4" stays on this path, while "how do I set up
@@ -47,5 +50,12 @@ def build_graph(
     builder.add_edge("ask_players", "router")
     builder.add_edge("query_games", "write_recommendation")
     builder.add_edge("write_recommendation", END)
+    builder.add_conditional_edges(
+        "rules_agent", after_agent, {"tools": "tools", "clarify": "clarify", "answer": END}
+    )
+    builder.add_edge("tools", "rules_agent")
+    # Like the player count answer: "Seafarers" goes back to the agent, and anything else is
+    # answered on its own path.
+    builder.add_edge("clarify", "router")
     builder.add_edge("reply", END)
     return builder.compile(checkpointer=checkpointer)

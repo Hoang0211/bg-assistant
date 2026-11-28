@@ -68,8 +68,8 @@ bg-assistant/
 │  │  └─ chat/            state.py (ChatState, and ChatContext: what each run is given), graph.py,
 │  │                      prompts.py, stream_reply.py (writes a node's answer into the stream),
 │  │                      streaming.py (graph stream → SSE events), tools.py (the rules agent's tools)
-│  │                      nodes/ router.py, recommend.py, rules_agent.py, clarify.py, reply.py,
-│  │                             web_answer.py
+│  │                      nodes/ router.py, recommend.py, rules_agent.py (the agent, its tools
+│  │                             node and its question to the user), reply.py, web_answer.py
 │  ├─ eval/               golden_questions.json, library.json, reports/
 │  ├─ data/uploads/       uploaded rulebook PDFs (gitignored; mounted into the backend container)
 │  └─ tests/              unit/, integration/, fixtures/ (small sample PDFs)
@@ -164,13 +164,13 @@ A LangGraph graph with a router, then either recommendations (SQL) or rules answ
 START → router ─┬─ recommendation → extract_filters ─(no player count)→ ask_players (interrupt) → router
                 │                         └→ query_games → write_recommendation → END
                 ├─ rules_question → rules_agent ⇄ tools (find_games, search_rules)
-                │                        ├─(ask_user)→ clarify (interrupt) → rules_agent
+                │                        ├─(ask_user)→ clarify (interrupt) → router
                 │                        └─(offer_web_search)→ confirm_web (interrupt) ─(yes)→ web_answer → END
                 │                                                                    └─(no)→ END
                 └─ other → reply → END
 ```
 
-**State (`ChatState`):** `messages` (with the `add_messages` reducer), `route`, `game_id`, `expansion_ids`, `filters`, `citations`, `recommendations`, `web_sources`. It holds plain data only (dicts, lists and LangChain messages), since LangGraph will block loading other classes from a checkpoint. Nodes read a `ChatState`, whose `messages` are always there, and return a `ChatUpdate` with only the keys they change. Each run is given a `ChatContext` (the settings, the LLM and a sessionmaker) through LangGraph's runtime, so tests pass the fake provider and the test database.
+**State (`ChatState`):** `messages` (with the `add_messages` reducer), `route`, `game_id`, `expansion_ids`, `filters`, `recommendations`, `web_sources`. It holds plain data only (dicts, lists and LangChain messages), since LangGraph will block loading other classes from a checkpoint. Nodes read a `ChatState`, whose `messages` are always there, and return a `ChatUpdate` with only the keys they change. Each search's excerpts are kept with its tool message as citations (the message's `artifact`, which the model doesn't read), so every answer in the history keeps its own. Each run is given a `ChatContext` (the settings, the LLM, a sessionmaker and the embedder) through LangGraph's runtime, so tests pass the fake provider, the fake embedder and the test database.
 
 **API:**
 - `POST /api/chat {game_id?, expansion_ids?}` creates a conversation. A given game is written into the graph state straight away, so the agent doesn't ask which game.
@@ -192,7 +192,7 @@ START → router ─┬─ recommendation → extract_filters ─(no player coun
 
 ### Rules path (agentic RAG)
 
-The `rules_agent` node calls `chat_model` with four tools. Conditional edges send `find_games` and `search_rules` to the `tools` node, `ask_user` to `clarify` and `offer_web_search` to `confirm_web`; no tool calls ends the turn. `recursion_limit` caps the loop at about 5 tool rounds.
+The `rules_agent` node calls `chat_model` with four tools. Conditional edges send `find_games` and `search_rules` to the `tools` node, `ask_user` to `clarify` and `offer_web_search` to `confirm_web`; no tool calls ends the turn. The provider asks for one tool call per reply. After `agent_tool_rounds` (5) lookups for one message, the agent gets a last call with no tools and a note to answer from what it has; LangGraph's recursion limit would end the run with an error instead.
 
 - **`find_games(query)`:** pg_trgm fuzzy matching: a game matches when its name and the query share enough letter triples either way round (`word_similarity` at least `game_match_threshold`, 0.5: real matches and typos scored 0.62 or more, unrelated names 0.33 or less), closest whole name first. A match on an expansion returns its base game's whole family. Each game says whether its rules can be searched: searchable (it has chunks, which a reindex in progress or a failed one keeps), still being processed, failed to process, or no searchable rulebook. The result is JSON, so each id sits next to its name.
 - **`search_rules(game_id, expansion_ids[], query)`:** hybrid retrieval scoped to the selected game and expansions:
@@ -201,10 +201,10 @@ The `rules_agent` node calls `chat_model` with four tools. Conditional edges sen
   3. Reciprocal Rank Fusion (k = 60), then send the top 5 to the LLM, each shown as `[<Game name> (base game | expansion) › <section path>, p. X–Y]` followed by its text; the name comes from a join, so it's always current. A cross-encoder reranker was tried in 5a and 5b and never beat this order, so there's none.
 
   The counts are settings in `config.py`, so the evaluation can compare values. Before searching, the game must be a base game (or an expansion whose base game isn't in the library) and each expansion one of its own; otherwise the tool tells the agent how to fix its call. The excerpts come from `format_excerpt`, which the answer check uses too.
-- **`ask_user(question, options[])`:** the `clarify` node calls `interrupt({question, options})`. The state is checkpointed, so a waiting question survives a backend restart. The UI shows the options as chips; `/resume` writes `game_id` and `expansion_ids` into the state and returns the answer to the agent. `clarify` does nothing before `interrupt()`, because LangGraph reruns the node from the start on resume.
+- **`ask_user(question, options[], multiple)`:** the `clarify` node interrupts with them; the UI shows the options as chips, `multiple` lets the user pick several (the expansions in play), and they can always type their own answer. The answer becomes the tool's result and goes through the router, like the player count answer, so a reply about something else is answered on its own path. The state is checkpointed, so a waiting question survives a backend restart. `clarify` does nothing before `interrupt()`, because LangGraph reruns the node from the start on resume.
 - **`offer_web_search(query)`:** only after the agent has found that `search_rules`' excerpts don't cover the question and has said so; Reciprocal Rank Fusion's ranks aren't scores that a threshold could judge. `confirm_web` interrupts with "Search the web" / "No thanks". On yes, `web_answer` calls `LLMProvider.chat` with web search on and writes an answer labelled "From the web, not your rulebook", with a `web_sources` event and never mixed with page citations. The prompt prefers official sources (publisher FAQ or errata, designer answers) and says when sources disagree. Not offered when `web_search_enabled` is off.
 
-**Agent rules:** ask first when the game is unknown or ambiguous, or when the answer could depend on expansions. The resolved scope stays in the state, so follow-ups don't ask again. Answers use only retrieved chunks and cite them as `[p. 12]`; citations open the PDF viewer at that page. When an expansion rule overrides a base rule, the answer says so. When the rulebook doesn't cover the question, the agent says so instead of guessing. When the chosen game has no ready rulebook, it says so instead of searching.
+**Agent rules:** ask first when the game is unknown or ambiguous, and ask which expansions are in play when the game has any and the user hasn't said. A search that finds excerpts saves its game and expansions as the chat's scope; later calls tell the agent, in a note added for that call only, and it searches that game unless the user asks about another, which then becomes the scope. Answers use only retrieved chunks, from every excerpt that covers the question (not only the first), and cite them as `[Catan p. 12]`, with the game's name from the excerpt, so a base game's and an expansion's pages can't be confused; the UI matches the name and page to the message's citations, which open the PDF viewer at that page. When an expansion rule overrides a base rule, the answer says so. When the rulebook doesn't cover the question, the agent says so instead of guessing. When the chosen game has no ready rulebook, it says so instead of searching.
 
 ## LLM cost and prompts
 

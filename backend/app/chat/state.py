@@ -8,6 +8,7 @@ from langgraph.graph.message import add_messages
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.config import Settings
+from app.ingestion.embedder import Embedder
 from app.llm.base import LLMProvider
 from app.retrieval.recommend import RelaxedFilter
 
@@ -40,6 +41,19 @@ class Clarification(TypedDict):
 
     question: str
     options: list[str]
+    multiple: bool  # whether the user may pick several options, such as the expansions in play
+
+
+class Citation(TypedDict):
+    """An excerpt a rules answer may cite, kept with its search's tool message, so each answer's
+    "[Catan p. 12]" can open the right rulebook at that page."""
+
+    chunk_id: int
+    rulebook_id: int
+    game_name: str
+    section_path: str
+    page_start: int
+    page_end: int
 
 
 # The state holds plain data (dicts, lists, LangChain messages) only: the checkpointer saves it,
@@ -50,6 +64,10 @@ class _Written(TypedDict, total=False):
     route: Route  # the latest message's route
     filters: dict[str, Any]  # the latest recommendation request, a RecommendationFilter's fields
     recommendations: RecommendationResult  # the latest recommendation's games
+    # The game the rules questions are about and its expansions in play: saved by the rules
+    # agent's last successful search, or set by the user, so follow-ups don't ask again.
+    game_id: int
+    expansion_ids: list[int]
 
 
 class ChatState(_Written):
@@ -71,3 +89,4 @@ class ChatContext:
     settings: Settings
     llm: LLMProvider
     sessionmaker: async_sessionmaker[AsyncSession]
+    embedder: Embedder  # embeds the rules agent's search queries

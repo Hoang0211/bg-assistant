@@ -1,59 +1,18 @@
-import uuid
-
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.chat.tools import RulebookState, RulesSearch, find_games, search_rules
 from app.config import Settings, get_settings
-from app.db.models import Chunk, ChunkType, Game, Rulebook, RulebookStatus
+from app.db.models import Game, RulebookStatus
 from app.ingestion.embedder import FakeEmbedder
 from app.retrieval.hybrid import format_excerpt
+from tests.helpers import add_game, add_rulebook
 
 EMBEDDER = FakeEmbedder()
 
 
 def _settings(**changes: int) -> Settings:
     return get_settings().model_copy(update=changes)
-
-
-async def _add_game(db_session: AsyncSession, name: str, base: Game | None = None) -> Game:
-    game = Game(name=name, is_expansion=base is not None, base_game_id=base.id if base else None)
-    db_session.add(game)
-    await db_session.flush()
-    return game
-
-
-async def _add_rulebook(
-    db_session: AsyncSession,
-    game: Game,
-    status: RulebookStatus = RulebookStatus.READY,
-    chunks: list[str] | None = None,
-) -> Rulebook:
-    rulebook = Rulebook(
-        game_id=game.id,
-        filename=f"{game.name}.pdf",
-        storage_path=f"{game.name}.pdf",
-        page_count=10,
-        sha256=uuid.uuid4().hex * 2,
-        status=status,
-    )
-    db_session.add(rulebook)
-    await db_session.flush()
-    for content in chunks or []:
-        db_session.add(
-            Chunk(
-                rulebook_id=rulebook.id,
-                game_id=game.id,
-                section_path="Rules",
-                chunk_type=ChunkType.SECTION,
-                page_start=3,
-                page_end=3,
-                content=content,
-                embedding=EMBEDDER.embed_query(content),
-            )
-        )
-    await db_session.flush()
-    return rulebook
 
 
 async def _family_names(db_session: AsyncSession, query: str, **changes: int) -> list[str]:
@@ -76,7 +35,7 @@ async def test_find_games_matches_names_like_the_query(
     db_session: AsyncSession, query: str, names: list[str]
 ) -> None:
     for name in ["Catan", "Carcassonne", "Sea Salt & Paper", "Splendor"]:
-        await _add_game(db_session, name)
+        await add_game(db_session, name)
 
     assert await _family_names(db_session, query) == names
 
@@ -84,9 +43,9 @@ async def test_find_games_matches_names_like_the_query(
 async def test_find_games_returns_a_matched_expansions_whole_family(
     db_session: AsyncSession,
 ) -> None:
-    catan = await _add_game(db_session, "Catan")
-    seafarers = await _add_game(db_session, "Seafarers", base=catan)
-    cities = await _add_game(db_session, "Cities & Knights", base=catan)
+    catan = await add_game(db_session, "Catan")
+    seafarers = await add_game(db_session, "Seafarers", base=catan)
+    cities = await add_game(db_session, "Cities & Knights", base=catan)
 
     [family] = await find_games(db_session, _settings(), "seafarers")
 
@@ -97,15 +56,15 @@ async def test_find_games_returns_a_matched_expansions_whole_family(
 async def test_find_games_returns_a_family_once_when_several_of_its_games_match(
     db_session: AsyncSession,
 ) -> None:
-    catan = await _add_game(db_session, "Catan")
-    await _add_game(db_session, "Catan: Seafarers", base=catan)
+    catan = await add_game(db_session, "Catan")
+    await add_game(db_session, "Catan: Seafarers", base=catan)
 
     assert await _family_names(db_session, "catan") == ["Catan"]
 
 
 async def test_find_games_returns_the_closest_name_first(db_session: AsyncSession) -> None:
-    await _add_game(db_session, "Catan")
-    await _add_game(db_session, "Catan Junior")
+    await add_game(db_session, "Catan")
+    await add_game(db_session, "Catan Junior")
 
     # "Catan" is inside the query, so it scores as high as Catan Junior on the words; the whole
     # name decides.
@@ -114,7 +73,7 @@ async def test_find_games_returns_the_closest_name_first(db_session: AsyncSessio
 
 async def test_find_games_returns_at_most_the_candidates_setting(db_session: AsyncSession) -> None:
     for name in ["Catan", "Catan Junior", "Catan Dice"]:
-        await _add_game(db_session, name)
+        await add_game(db_session, name)
 
     assert await _family_names(db_session, "catan", game_candidates=2) == ["Catan", "Catan Dice"]
 
@@ -162,9 +121,9 @@ async def test_find_games_tells_whether_each_rulebook_can_be_searched(
     rulebooks: list[tuple[RulebookStatus, bool]],
     state: RulebookState,
 ) -> None:
-    catan = await _add_game(db_session, "Catan")
+    catan = await add_game(db_session, "Catan")
     for status, has_chunks in rulebooks:
-        await _add_rulebook(db_session, catan, status, ["Roll the dice."] if has_chunks else [])
+        await add_rulebook(db_session, catan, status, ["Roll the dice."] if has_chunks else [])
 
     [family] = await find_games(db_session, _settings(), "catan")
 
@@ -172,9 +131,9 @@ async def test_find_games_tells_whether_each_rulebook_can_be_searched(
 
 
 async def test_find_games_tells_each_expansions_rulebook_state(db_session: AsyncSession) -> None:
-    catan = await _add_game(db_session, "Catan")
-    seafarers = await _add_game(db_session, "Seafarers", base=catan)
-    await _add_rulebook(db_session, seafarers, chunks=["Build ships."])
+    catan = await add_game(db_session, "Catan")
+    seafarers = await add_game(db_session, "Seafarers", base=catan)
+    await add_rulebook(db_session, seafarers, chunks=["Build ships."])
 
     [family] = await find_games(db_session, _settings(), "catan")
 
@@ -185,12 +144,12 @@ async def test_find_games_tells_each_expansions_rulebook_state(db_session: Async
 async def test_search_rules_searches_the_base_game_and_the_chosen_expansions_only(
     db_session: AsyncSession,
 ) -> None:
-    catan = await _add_game(db_session, "Catan")
-    seafarers = await _add_game(db_session, "Seafarers", base=catan)
-    cities = await _add_game(db_session, "Cities & Knights", base=catan)
-    await _add_rulebook(db_session, catan, chunks=["Roll the dice."])
-    await _add_rulebook(db_session, seafarers, chunks=["Build ships."])
-    await _add_rulebook(db_session, cities, chunks=["Build knights."])
+    catan = await add_game(db_session, "Catan")
+    seafarers = await add_game(db_session, "Seafarers", base=catan)
+    cities = await add_game(db_session, "Cities & Knights", base=catan)
+    await add_rulebook(db_session, catan, chunks=["Roll the dice."])
+    await add_rulebook(db_session, seafarers, chunks=["Build ships."])
+    await add_rulebook(db_session, cities, chunks=["Build knights."])
 
     search = await search_rules(
         db_session, EMBEDDER, _settings(), catan.id, [seafarers.id], "build"
@@ -213,8 +172,8 @@ async def test_search_rules_tells_the_agent_when_the_game_is_not_in_the_library(
 async def test_search_rules_tells_the_agent_when_the_game_is_an_expansion(
     db_session: AsyncSession,
 ) -> None:
-    catan = await _add_game(db_session, "Catan")
-    seafarers = await _add_game(db_session, "Seafarers", base=catan)
+    catan = await add_game(db_session, "Catan")
+    seafarers = await add_game(db_session, "Seafarers", base=catan)
 
     search = await search_rules(db_session, EMBEDDER, _settings(), seafarers.id, [], "ships")
 
@@ -228,10 +187,10 @@ async def test_search_rules_tells_the_agent_when_the_game_is_an_expansion(
 async def test_search_rules_tells_the_agent_when_an_expansion_is_another_games(
     db_session: AsyncSession,
 ) -> None:
-    catan = await _add_game(db_session, "Catan")
-    splendor = await _add_game(db_session, "Splendor")
-    cities = await _add_game(db_session, "Cities of Splendor", base=splendor)
-    seafarers = await _add_game(db_session, "Seafarers", base=catan)
+    catan = await add_game(db_session, "Catan")
+    splendor = await add_game(db_session, "Splendor")
+    cities = await add_game(db_session, "Cities of Splendor", base=splendor)
+    seafarers = await add_game(db_session, "Seafarers", base=catan)
 
     search = await search_rules(
         db_session, EMBEDDER, _settings(), catan.id, [seafarers.id, cities.id, 999], "build"
@@ -246,8 +205,8 @@ async def test_search_rules_tells_the_agent_when_an_expansion_is_another_games(
 async def test_search_rules_tells_the_agent_when_no_rulebook_is_searchable(
     db_session: AsyncSession,
 ) -> None:
-    catan = await _add_game(db_session, "Catan")
-    await _add_rulebook(db_session, catan, RulebookStatus.PROCESSING)
+    catan = await add_game(db_session, "Catan")
+    await add_rulebook(db_session, catan, RulebookStatus.PROCESSING)
 
     search = await search_rules(db_session, EMBEDDER, _settings(), catan.id, [], "build")
 

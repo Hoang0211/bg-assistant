@@ -11,7 +11,7 @@ from langchain_core.messages import (
     SystemMessage,
     ToolMessage,
 )
-from openai import AsyncOpenAI
+from openai import AsyncOpenAI, omit
 from pydantic import BaseModel, SecretStr, ValidationError
 
 from app.config import Settings
@@ -431,6 +431,21 @@ async def test_openai_provider_chat_adds_the_web_search_tool_only_when_asked(
     await provider.chat("gpt-test", "", [], [SEARCH_TOOL], 1500, "low", _ignore, web_search)
 
     assert [tool["type"] for tool in responses.requests[0]["tools"]] == tool_types
+
+
+@pytest.mark.parametrize(
+    ("tools", "web_search", "parallel"),
+    [([SEARCH_TOOL], False, False), ([], True, False), ([], False, omit)],
+    ids=["a function", "web search only", "no tools"],
+)
+async def test_openai_provider_chat_asks_for_one_tool_call_at_a_time_only_with_tools(
+    tools: list[Tool], web_search: bool, parallel: object
+) -> None:
+    provider, responses = _openai_provider(_response("", "completed"))
+
+    await provider.chat("gpt-test", "", [], tools, 1500, "low", _ignore, web_search)
+
+    assert responses.requests[0]["parallel_tool_calls"] is parallel
 
 
 async def test_openai_provider_chat_streams_each_text_delta() -> None:

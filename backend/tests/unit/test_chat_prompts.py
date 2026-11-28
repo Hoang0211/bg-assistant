@@ -3,8 +3,14 @@ from typing import Any, cast
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from app.chat.prompts import format_conversation, format_genres, format_recommendations
+from app.chat.prompts import (
+    format_conversation,
+    format_genres,
+    format_recommendations,
+    format_scope,
+)
 from app.chat.state import GameCard, RecommendationResult
+from app.db.models import Game
 from app.retrieval.recommend import RelaxedFilter
 
 
@@ -28,11 +34,15 @@ def _result(
     return RecommendationResult(games=games, total=total, relaxed=relaxed or [])
 
 
-def test_format_conversation_writes_each_turn_with_its_speaker() -> None:
+def test_format_conversation_writes_each_message_with_its_speaker() -> None:
     messages = [
         HumanMessage("Can I trade with the bank?"),
         AIMessage("", tool_calls=[{"id": "call_1", "name": "search_rules", "args": {}}]),
-        ToolMessage("[Catan › Trade, p. 6] Trade 4:1 with the bank.", tool_call_id="call_1"),
+        ToolMessage(
+            "[Catan › Trade, p. 6] Trade 4:1 with the bank.",
+            tool_call_id="call_1",
+            name="search_rules",
+        ),
         AIMessage("Yes, at 4:1 [p. 6]."),
         HumanMessage("Thanks!"),
     ]
@@ -42,7 +52,22 @@ def test_format_conversation_writes_each_turn_with_its_speaker() -> None:
     )
 
 
-def test_format_conversation_keeps_only_the_latest_turns() -> None:
+def test_format_conversation_writes_the_agents_question_and_the_users_answer() -> None:
+    question = {"question": "Which expansions are in play?", "options": [], "multiple": True}
+    messages = [
+        HumanMessage("Can ships move past the robber?"),
+        AIMessage("", tool_calls=[{"id": "call_1", "name": "ask_user", "args": question}]),
+        ToolMessage("Seafarers", tool_call_id="call_1", name="ask_user"),
+    ]
+
+    assert format_conversation(messages, limit=10) == (
+        "User: Can ships move past the robber?\n\n"
+        "Assistant: Which expansions are in play?\n\n"
+        "User: Seafarers"
+    )
+
+
+def test_format_conversation_keeps_only_the_latest_messages() -> None:
     messages = [HumanMessage("One"), AIMessage("Two"), HumanMessage("Three")]
 
     assert format_conversation(messages, limit=2) == "Assistant: Two\n\nUser: Three"
@@ -135,3 +160,21 @@ def test_format_recommendations_says_when_no_game_fits(
     relaxed: list[RelaxedFilter], text: str
 ) -> None:
     assert format_recommendations(_result([], total=0, relaxed=relaxed)) == text
+
+
+@pytest.mark.parametrize(
+    ("expansions", "text"),
+    [
+        (
+            [Game(id=7, name="Seafarers"), Game(id=8, name="Cities & Knights")],
+            "The chat is about Catan (id 3), with the expansions Seafarers (id 7), "
+            "Cities & Knights (id 8) in play.",
+        ),
+        ([], "The chat is about Catan (id 3), with no expansions in play."),
+    ],
+    ids=["expansions", "none"],
+)
+def test_format_scope_names_the_game_and_the_expansions_in_play_with_their_ids(
+    expansions: list[Game], text: str
+) -> None:
+    assert format_scope(Game(id=3, name="Catan"), expansions) == text

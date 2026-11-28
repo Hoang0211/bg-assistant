@@ -5,7 +5,7 @@ import json
 from collections.abc import Sequence
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
-from openai import AsyncOpenAI, pydantic_responses_function_tool
+from openai import AsyncOpenAI, omit, pydantic_responses_function_tool
 from openai.types.responses import (
     Response,
     ResponseInputContentParam,
@@ -196,11 +196,15 @@ class OpenAIProvider:
         on_text: TextHandler,
         web_search: bool = False,
     ) -> ChatReply:
+        tool_params = _tool_params(tools, web_search)
         async with self._client.responses.stream(
             model=model,
             instructions=instructions,
             input=_message_items(messages),
-            tools=_tool_params(tools, web_search),
+            tools=tool_params,
+            # One tool call per reply, so the chat graph takes one step at a time; the setting
+            # is only sent with tools.
+            parallel_tool_calls=False if tool_params else omit,
             reasoning={"effort": reasoning_effort},
             max_output_tokens=max_output_tokens,
         ) as stream:

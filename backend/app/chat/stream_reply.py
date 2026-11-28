@@ -4,11 +4,12 @@ import logging
 from collections.abc import Sequence
 
 from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.messages.tool import tool_call
 from langgraph.runtime import Runtime
 
 from app.chat.prompts import FALLBACK_REPLY
 from app.chat.state import ChatContext
-from app.llm.base import ReasoningEffort
+from app.llm.base import ReasoningEffort, Tool
 
 logger = logging.getLogger(__name__)
 
@@ -20,21 +21,26 @@ async def stream_reply(
     max_output_tokens: int,
     instructions: str,
     messages: Sequence[BaseMessage],
+    tools: Sequence[Tool] = (),
 ) -> AIMessage:
     """The model's reply to the conversation, its text sent to the stream as it's written.
 
-    A reply with no text, such as a refusal, becomes a short apology, sent to the stream too, so
-    the user is never left without an answer.
+    With tools, the reply may call one instead of answering, and the message carries the call.
+    A reply with neither text nor a call, such as a refusal, becomes a short apology, sent to the
+    stream too, so the user is never left without an answer.
     """
 
     def on_text(piece: str) -> None:
         runtime.stream_writer({"token": piece})
 
     reply = await runtime.context.llm.chat(
-        model, instructions, messages, [], max_output_tokens, reasoning_effort, on_text
+        model, instructions, messages, tools, max_output_tokens, reasoning_effort, on_text
     )
-    if reply.text.strip():
-        return AIMessage(reply.text)
+    calls = [
+        tool_call(name=call.name, args=call.arguments, id=call.id) for call in reply.tool_calls
+    ]
+    if reply.text.strip() or calls:
+        return AIMessage(reply.text, tool_calls=calls)
     logger.warning("the %s reply had no text; sending the fallback reply", model)
     on_text(FALLBACK_REPLY)
     return AIMessage(FALLBACK_REPLY)

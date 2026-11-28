@@ -115,6 +115,10 @@ class Settings(BaseSettings):
     # request being made, and enough before it for a follow-up like "something shorter".
     recent_messages: int = 10
 
+    # The rules agent's tool calls for one message (finding the game, searching): after this
+    # many, it must answer from what it has, so a confused agent can't loop and keep spending.
+    agent_tool_rounds: int = 5
+
     # The answer check's full answers quote the rulebooks, so they're written here, git-ignored,
     # instead of to the committed reports.
     eval_answers_dir: Path = Path("data/answer-checks")

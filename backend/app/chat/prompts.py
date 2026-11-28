@@ -6,9 +6,11 @@ prompt cache can reuse it.
 
 from collections.abc import Sequence
 
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 
 from app.chat.state import GameCard, RecommendationResult
+from app.chat.tools import ASK_USER
+from app.db.models import Game
 from app.retrieval.recommend import RelaxedFilter
 
 ROUTER_INSTRUCTIONS = """\
@@ -45,6 +47,30 @@ search dropped part of the request to find any, say so first. If more games fit 
 listed, say how many, and that they can narrow the request. If no game fits, say so and \
 suggest what they could change. Be brief."""
 
+RULES_INSTRUCTIONS = """\
+You answer rules questions about the board games in the user's library, from their rulebooks.
+
+Finding the game:
+- If a note says which game the chat is about, use it, unless the user asks about another game \
+or changes which expansions are in play. Otherwise call find_games with the name they wrote.
+- If no game matches, say it isn't in their library. If several might be the one, ask which \
+with ask_user, with their names as options.
+- If the game has expansions and the user hasn't said which are in play, ask with ask_user, \
+with the expansions' names as options and multiple set.
+- If the game's rulebook can't be searched (still being processed, failed to process, or none), \
+say so instead of searching.
+
+Answering:
+- Search with search_rules, in the words a rulebook would use. If the excerpts don't answer the \
+question, search again with other words.
+- Answer only from the excerpts, never from general knowledge. Use every excerpt that covers \
+the question, not only the first. If they cover it only in part, answer that part and say \
+what's missing; if none covers it, say the rulebook doesn't seem to.
+- Cite the page of each fact with the game's name from its excerpt, as [Catan p. 12] or \
+[Seafarers pp. 6–7].
+- When an expansion's rule changes a base game rule, say so.
+- Answer first, in a few sentences."""
+
 # Asked when a recommendation request has no player count: a game that can't seat everyone is no
 # recommendation, while a missing play time or genre only makes the search broader.
 PLAYERS_QUESTION = "How many people will play?"
@@ -56,20 +82,35 @@ PLAYERS_OPTIONS = ["2", "3", "4", "5", "6 or more", "It doesn't matter"]
 # Sent when the model's reply has no text, such as a refusal, so the user always gets an answer.
 FALLBACK_REPLY = "Sorry, I couldn't write a reply to that. Please try again."
 
+# Added to the rules agent's last call for a message, which has no tools.
+LAST_ROUND_NOTE = (
+    "You've used all your searches for this message. Answer from the excerpts you have, and say "
+    "what you couldn't find."
+)
+
 
 def format_conversation(messages: Sequence[BaseMessage], limit: int) -> str:
-    """The latest `limit` turns as "User:" and "Assistant:" paragraphs, for a model that reads
+    """The latest `limit` messages as "User:" and "Assistant:" paragraphs, for a model that reads
     the conversation as one text.
 
-    Tool calls and their results are left out: they're the agent's working, not what was said.
+    The rules agent's questions to the user and their answers are kept; its other tool calls and
+    their results are left out, since they're its working, not what was said.
     """
-    turns = []
+    lines = []
     for message in messages:
         if isinstance(message, HumanMessage):
-            turns.append(f"User: {message.text}")
-        elif isinstance(message, AIMessage) and message.text:
-            turns.append(f"Assistant: {message.text}")
-    return "\n\n".join(turns[-limit:])
+            lines.append(f"User: {message.text}")
+        elif isinstance(message, AIMessage):
+            if message.text:
+                lines.append(f"Assistant: {message.text}")
+            lines.extend(
+                f"Assistant: {call['args']['question']}"
+                for call in message.tool_calls
+                if call["name"] == ASK_USER.name
+            )
+        elif isinstance(message, ToolMessage) and message.name == ASK_USER.name:
+            lines.append(f"User: {message.text}")
+    return "\n\n".join(lines[-limit:])
 
 
 def format_genres(genres: list[str]) -> str:
@@ -125,3 +166,11 @@ def format_recommendations(result: RecommendationResult) -> str:
     if dropped:
         lines.append(f"To find these, the search dropped {dropped} from the request.")
     return "\n".join(lines)
+
+
+def format_scope(game: Game, expansions: list[Game]) -> str:
+    """The note that tells the rules agent which game the chat is about, with each id."""
+    in_play = "no expansions"
+    if expansions:
+        in_play = "the expansions " + ", ".join(f"{e.name} (id {e.id})" for e in expansions)
+    return f"The chat is about {game.name} (id {game.id}), with {in_play} in play."

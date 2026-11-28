@@ -93,7 +93,9 @@ async def ask_players(state: ChatState) -> ChatUpdate:
     on its own path. LangGraph runs the node again from the start when the answer comes, so
     nothing happens before interrupt().
     """
-    answer = interrupt(Clarification(question=PLAYERS_QUESTION, options=PLAYERS_OPTIONS))
+    answer = interrupt(
+        Clarification(question=PLAYERS_QUESTION, options=PLAYERS_OPTIONS, multiple=False)
+    )
     return {"messages": [AIMessage(PLAYERS_QUESTION), HumanMessage(str(answer))]}
 
 

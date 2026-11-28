@@ -1,4 +1,5 @@
-"""The rules agent's tools: find the game a question is about, and search its rulebooks."""
+"""The rules agent's tools: find the game a question is about, search its rulebooks, and ask the
+user when it can't tell."""
 
 import json
 from collections import defaultdict
@@ -214,3 +215,22 @@ async def search_rules(
     if not results:
         return RulesSearch("None of these games has a searchable rulebook.", [])
     return RulesSearch("\n\n".join(format_excerpt(result) for result in results), results)
+
+
+class AskUserArgs(BaseModel):
+    question: str = Field(description="A short question, e.g. 'Which expansions are in play?'")
+    options: list[str] = Field(
+        description="Short answers to pick from, such as the names find_games matched; empty "
+        "when there's nothing to list. The user can always type their own answer instead."
+    )
+    multiple: bool = Field(
+        description="True when the user may pick several options, such as the expansions in play."
+    )
+
+
+ASK_USER = Tool(
+    "ask_user",
+    "Ask the user a question and wait for the answer. Use it only when you can't answer without "
+    "it: which game they mean when several match, or which expansions are in play.",
+    AskUserArgs,
+)
