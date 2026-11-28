@@ -27,10 +27,10 @@ There is no authentication: it's a single-user app that runs on one machine.
 | ORM / migrations | SQLAlchemy 2.0 (async, psycopg 3) + Alembic | psycopg 3 is also the driver the LangGraph checkpointer uses, so there's one Postgres driver. The checkpointer creates its own tables with `.setup()` at startup, outside Alembic |
 | PDF parsing | A vision model (`parser_model`) writes each page as Markdown for ingestion; PyMuPDF checks uploads and renders pages | Rulebooks vary a lot in fonts, columns, sidebars and tables, and print rules inside pictures (odds charts, legends). A vision model reads a page as a person does: reading order, real heading levels, tables, and the text in pictures, for about $0.006 a page, once per rulebook, since the Markdown is stored. Docling, a local layout model, was the first parser; milestone 5b compared the two and kept this one. PyMuPDF opens an upload in milliseconds to check it's a readable PDF, reads its page count, and renders each page as an image for the model |
 | Embeddings | `BAAI/bge-base-en-v1.5` via sentence-transformers (768 dimensions; GPU, or CPU as a fallback) | Free, local and offline. Its 512-token input limit caps chunks at about 450 tokens (counted with the BGE tokenizer). Queries get the BGE query prefix and chunks don't; vectors are normalised and compared by cosine similarity |
-| LLM | OpenAI (official `openai` SDK) behind a small `LLMProvider` interface with two implementations, `openai` and `fake` | Structured outputs with Pydantic models, function calling and streaming. Model names are defaults in `config.py`: `chat_model` (rules agent, recommendation answers, the eval's answers), `fast_model` (router, filter extraction) and `judge_model` (`gpt-6.1-sol`, grading the eval's answers). The page parser's model, `parser_model`, is `gpt-6.1-terra`: in a 5-page trial (2026-11-17) it matched `gpt-6.1-sol` at half the price. `.env` holds only secrets and switches. The fake provider keeps tests and CI deterministic, with no API key |
+| LLM | OpenAI (official `openai` SDK) behind a small `LLMProvider` interface with two implementations, `openai` and `fake` | Structured outputs with Pydantic models, function calling and streaming. Model names are defaults in `config.py`: `chat_model` (rules agent, recommendation answers, the eval's answers), `fast_model` (`gpt-6-luna`, the cheapest tier: router, filter extraction and short replies) and `judge_model` (`gpt-6.1-sol`, grading the eval's answers). The page parser's model, `parser_model`, is `gpt-6.1-terra`: in a 5-page trial (2026-11-17) it matched `gpt-6.1-sol` at half the price. `.env` holds only secrets and switches. The fake provider keeps tests and CI deterministic, with no API key |
 | Web search | OpenAI's built-in web search tool (Responses API), a `web_search` switch on `LLMProvider.chat`: the model may search, and the reply lists the pages it cited | Answers rules questions the rulebook doesn't cover, only after the user agrees. No extra vendor or key. `web_search_enabled` in `config.py` turns it off |
 | Chat orchestration | LangGraph `StateGraph` + `langgraph-checkpoint-postgres` (`AsyncPostgresSaver`) | The graph holds the router, both paths and the agent loop. The checkpointer saves each conversation's state in Postgres (`thread_id` = conversation ID). `interrupt()` pauses for clarification questions and `Command(resume=…)` continues. Nodes call our `LLMProvider` instead of LangChain model wrappers, so the fake provider drives the tests. The state's messages are LangChain's message types, which LangGraph's `add_messages` expects; the provider turns them into the Responses API's input |
-| Streaming | SSE fed by `graph.astream(stream_mode=["updates", "custom"])` | Tokens are emitted from our provider through `get_stream_writer()` (LangGraph's `"messages"` mode only works with LangChain chat models). Node updates become the structured events |
+| Streaming | SSE fed by `graph.astream(stream_mode=["updates", "custom"])` | Tokens are emitted from our provider through the node's `runtime.stream_writer` (LangGraph's `"messages"` mode only works with LangChain chat models). Node updates become the structured events |
 | Background jobs | An in-process asyncio worker, with job status in the database | Enough for a local app; no Redis |
 | Observability | LangSmith (the `langsmith` SDK, without LangChain) | LangGraph traces every graph run and node; `wrap_openai` adds each LLM call; `@traceable` covers retrieval stages and ingestion. Optional: on only when `LANGSMITH_TRACING=true` and `LANGSMITH_API_KEY` are set |
 | Tooling | Ruff, mypy (strict); ESLint, Prettier; pre-commit; `just` | |
@@ -65,8 +65,9 @@ bg-assistant/
 │  │  ├─ evaluation/      library.py, database.py (the eval database), questions.py, metrics.py,
 │  │  │                   retrieval.py (scores each question), report.py, text_overlap.py
 │  │  │                   (text kept per page), answers.py (the answer check)
-│  │  └─ chat/            state.py, graph.py, prompts.py, streaming.py (graph stream → SSE events),
-│  │                      tools.py (the rules agent's tools)
+│  │  └─ chat/            state.py (ChatState, and ChatContext: what each run is given), graph.py,
+│  │                      prompts.py, stream_reply.py (writes a node's answer into the stream),
+│  │                      streaming.py (graph stream → SSE events), tools.py (the rules agent's tools)
 │  │                      nodes/ router.py, recommend.py, rules_agent.py, clarify.py, reply.py,
 │  │                             web_answer.py
 │  ├─ eval/               golden_questions.json, library.json, reports/
@@ -160,8 +161,8 @@ Games and rulebooks are separate operations: a game is created from its fields a
 A LangGraph graph with a router, then either recommendations (SQL) or rules answers (RAG).
 
 ```
-START → router ─┬─ recommendation → extract_filters → query_games ─(no criteria)→ clarify ⟲
-                │                                        └→ write_recommendation → END
+START → router ─┬─ recommendation → extract_filters ─(no player count)→ ask_players (interrupt) → router
+                │                         └→ query_games → write_recommendation → END
                 ├─ rules_question → rules_agent ⇄ tools (find_games, search_rules)
                 │                        ├─(ask_user)→ clarify (interrupt) → rules_agent
                 │                        └─(offer_web_search)→ confirm_web (interrupt) ─(yes)→ web_answer → END
@@ -169,7 +170,7 @@ START → router ─┬─ recommendation → extract_filters → query_games �
                 └─ other → reply → END
 ```
 
-**State (`ChatState`):** `messages` (with the `add_messages` reducer), `route`, `game_id`, `expansion_ids`, `filters`, `citations`, `recommendations`, `web_sources`.
+**State (`ChatState`):** `messages` (with the `add_messages` reducer), `route`, `game_id`, `expansion_ids`, `filters`, `citations`, `recommendations`, `web_sources`. It holds plain data only (dicts, lists and LangChain messages), since LangGraph will block loading other classes from a checkpoint. Nodes read a `ChatState`, whose `messages` are always there, and return a `ChatUpdate` with only the keys they change. Each run is given a `ChatContext` (the settings, the LLM and a sessionmaker) through LangGraph's runtime, so tests pass the fake provider and the test database.
 
 **API:**
 - `POST /api/chat {game_id?, expansion_ids?}` creates a conversation. A given game is written into the graph state straight away, so the agent doesn't ask which game.
@@ -180,14 +181,14 @@ START → router ─┬─ recommendation → extract_filters → query_games �
 - `GET /api/chat` lists conversations, newest first; `PATCH /api/chat/{id} {title}` renames; `DELETE /api/chat/{id}` deletes the row and its saved state (`checkpointer.adelete_thread`).
 - The UI only creates a conversation when the first message is sent, so empty chats never appear in the sidebar.
 
-**Router.** One `fast_model` call with structured output reads the new message and the last few turns and returns `recommendation`, `rules_question` or `other` (a short direct reply, no tools). The `route` event drives a badge in the UI.
+**Router.** One `fast_model` call with structured output reads the last `recent_messages` (10) messages as text and returns `recommendation`, `rules_question` or `other` (a short direct reply, no tools); a reply with no route counts as `other`. A reply to a question the assistant just asked takes that question's route, unless it asks for something else. The router and filter extraction read only these latest messages, so an old request doesn't leak into a new one and the call stays the same size however long the chat gets; the answers are written from the whole conversation. The `route` event drives a badge in the UI.
 
 ### Recommendation path (no RAG)
 
-1. The LLM extracts a `RecommendationFilter`: `players`, `max_play_time`, `youngest_age`, `genres[]`, `mood` keywords and `include_expansions`. Every field is required, with null or an empty list for "not said", since OpenAI's strict mode accepts no other defaults.
+1. `fast_model` extracts a `RecommendationFilter`: `players`, `max_play_time`, `youngest_age`, `genres[]`, `mood` keywords and `include_expansions`. Every field is required, with null or an empty list for "not said", since OpenAI's strict mode accepts no other defaults. The library's genres are listed in the prompt, so "co-op" comes back as the stored "Cooperative". A reply it can't read (cut off or refused) counts as nothing asked for.
 2. `retrieval/recommend.py` turns the filter into one SQLAlchemy query. Player count, play time, age and genres are filters: the player count within the game's range, the game's longest play time within the limit (so "under an hour" leaves out a 60–120 minute game), the game's minimum age at most the youngest player's, and any of the genres, ignoring case. A game whose value for a filter is unknown doesn't match it. Results are ranked by how many of the genres they have, then by the mood words in their descriptions (full-text search, which only ranks, so it never leaves a game out), then by name, and the top `recommendation_results` are kept.
-3. With no match, filters are relaxed one at a time (play time, then genre) and the answer says which; player count and age are never relaxed. With no criteria at all, the `clarify` node asks, with quick options.
-4. The LLM explains each pick using only the returned rows, so it never invents games. A `recommendations` event sends game cards that link to each game.
+3. With no match, filters are relaxed one at a time (play time, then genre) and the answer says which; player count and age are never relaxed. When the request has no player count, `ask_players` interrupts with "How many people will play?" and quick answers (2 to "6 or more", and "It doesn't matter"). The play time, genres and mood are never asked for: without them the search is only broader. The answer goes back through the router, so a reply about something else is answered on its own path, and the request is read again with the answer. It asks once per request, so "It doesn't matter" gets games without a player count.
+4. The games found reach `chat_model` as a developer message, added to that request only, with how many fit in all, so the answer can say how many more there are when the limit cuts games that fit equally. It explains each pick using only those rows, so it never invents games; an empty reply is replaced by a fixed apology. A `recommendations` event sends game cards that link to each game.
 
 ### Rules path (agentic RAG)
 

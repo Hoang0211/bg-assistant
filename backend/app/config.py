@@ -104,6 +104,17 @@ class Settings(BaseSettings):
     judge_reasoning_effort: ReasoningEffort = "low"
     judge_max_output_tokens: int = 800
 
+    # The cheap model for chat's small jobs: routing each message, reading a recommendation
+    # request, and short replies to anything else. "low", not "none": with no reasoning it has
+    # been reported to add a stray message to structured replies.
+    fast_model: str = "gpt-6-luna"
+    fast_reasoning_effort: ReasoningEffort = "low"
+    fast_max_output_tokens: int = 1000
+
+    # The router and the recommendation request read only this many of the latest messages: the
+    # request being made, and enough before it for a follow-up like "something shorter".
+    recent_messages: int = 10
+
     # The answer check's full answers quote the rulebooks, so they're written here, git-ignored,
     # instead of to the committed reports.
     eval_answers_dir: Path = Path("data/answer-checks")

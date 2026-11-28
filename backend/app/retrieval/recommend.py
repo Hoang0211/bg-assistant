@@ -34,16 +34,6 @@ class RecommendationFilter(BaseModel):
     )
     include_expansions: bool = Field(description="True only if the user asks for expansions too.")
 
-    def has_criteria(self) -> bool:
-        """Whether anything was asked for; with nothing, chat asks before recommending."""
-        return (
-            self.players is not None
-            or self.max_play_time is not None
-            or self.youngest_age is not None
-            or bool(self.genres)
-            or bool(self.mood)
-        )
-
 
 # The filters dropped to find a game, in the order they're dropped, with their "not said" value.
 RelaxedFilter = Literal["max_play_time", "genres"]
@@ -54,6 +44,9 @@ _RELAXATIONS: list[tuple[RelaxedFilter, Any]] = [("max_play_time", None), ("genr
 class Recommendations:
     games: list[Game]  # best first
     relaxed: list[RelaxedFilter]  # the filters dropped to find any, so the answer can say so
+    # How many games fit, past the limit too: games that fit equally are cut by name, so the
+    # answer says how many more there are and the user can narrow the request.
+    total: int
 
 
 def _query(wanted: RecommendationFilter, limit: int) -> Select[Game]:
@@ -96,6 +89,11 @@ def _query(wanted: RecommendationFilter, limit: int) -> Select[Game]:
     return statement.order_by(*order_by, Game.name, Game.id).limit(limit)
 
 
+async def _count(session: AsyncSession, statement: Select[Game]) -> int:
+    every_game = statement.limit(None).subquery()
+    return await session.scalar(select(func.count()).select_from(every_game)) or 0
+
+
 async def recommend_games(
     session: AsyncSession, wanted: RecommendationFilter, limit: int
 ) -> Recommendations:
@@ -115,4 +113,17 @@ async def recommend_games(
         wanted = wanted.model_copy(update={name: not_said})
         relaxed.append(name)
         games = list(await session.scalars(_query(wanted, limit)))
-    return Recommendations(games, relaxed)
+    return Recommendations(games, relaxed, await _count(session, _query(wanted, limit)))
+
+
+async def library_genres(session: AsyncSession) -> list[str]:
+    """Every genre in the library, once each ignoring case, in alphabetical order.
+
+    The recommendation request is read with this list, so "co-op" comes back as the library's
+    "Cooperative" and matches it.
+    """
+    spellings = await session.scalars(select(func.unnest(Game.genres)).distinct())
+    genres: dict[str, str] = {}
+    for genre in sorted(spellings):
+        genres.setdefault(genre.lower(), genre)
+    return sorted(genres.values(), key=str.lower)

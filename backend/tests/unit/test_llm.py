@@ -3,7 +3,14 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import (
+    AIMessage,
+    BaseMessage,
+    ChatMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+)
 from openai import AsyncOpenAI
 from pydantic import BaseModel, SecretStr, ValidationError
 
@@ -334,6 +341,7 @@ async def test_openai_provider_chat_sends_the_conversation_as_input_items_in_ord
         ToolMessage("[Catan › Trade, p. 6] Only on your turn.", tool_call_id="call_1"),
         AIMessage("No, only on your own turn [p. 6]."),
         HumanMessage("And with the bank?"),
+        SystemMessage("The games found: Catan."),
     ]
 
     await provider.chat("gpt-test", "Answer from the rulebook.", messages, [], 1500, "low", _ignore)
@@ -355,6 +363,7 @@ async def test_openai_provider_chat_sends_the_conversation_as_input_items_in_ord
         },
         {"role": "assistant", "content": "No, only on your own turn [p. 6]."},
         {"role": "user", "content": "And with the bank?"},
+        {"role": "developer", "content": "The games found: Catan."},
     ]
     assert (request["model"], request["instructions"]) == ("gpt-test", "Answer from the rulebook.")
     assert (request["reasoning"], request["max_output_tokens"]) == ({"effort": "low"}, 1500)
@@ -372,10 +381,13 @@ async def test_openai_provider_chat_sends_a_tool_call_without_text_as_the_call_a
 @pytest.mark.parametrize(
     ("message", "error"),
     [
-        (SystemMessage("Be brief."), "no Responses API input for a SystemMessage"),
+        (
+            ChatMessage(content="Be brief.", role="critic"),
+            "no Responses API input for a ChatMessage",
+        ),
         (HumanMessage([{"type": "text", "text": "Hi"}]), "content must be text"),
     ],
-    ids=["system message", "content blocks"],
+    ids=["other message type", "content blocks"],
 )
 async def test_openai_provider_chat_refuses_a_message_it_cannot_send(
     message: BaseMessage, error: str

@@ -61,6 +61,7 @@ Run `just` to list everything. The main ones:
 
 **Open notes:**
 - Milestone 6: LangSmith tracing (`tracing.py`, the `langsmith` SDK) moved here from 5b: there's no LangSmith account yet, and the agent's graph is where tracing pays off. In the answer check, pepper-01's answer said "the excerpts don't cover this" with the right chunk ranked 2nd: check that chat's answer prompt isn't too strict.
+- Milestone 6 (the chat API) or Phase C: a conversation that outgrows the model's context gets an error on every message, since history is never trimmed. Turn OpenAI's context-length error into a clear "start a new chat" message; optionally warn when a reply's input tokens pass about 80% of the model's window.
 - Milestone 7: the health status becomes a banner shown only on problems, with an adaptive polling interval and a request timeout; add a server-side API URL (`http://backend:8000` in compose) once Server Components call the API.
 - Milestone 8: the forms validate with zod before sending, so the server's 422s are a backstop. They come in two shapes: FastAPI's list of `{loc, msg, type}` for body, query and path validation (merged PATCH errors have no `"body"` in `loc`), and `{"detail": "message"}` for rule violations, which the UI must show.
 - Milestone 8: e2e tests start writing data, so local `just e2e` should run against a throwaway stack (own compose project, no volume) instead of the dev database; otherwise junk accumulates and the `sha256` duplicate check fails on re-runs.

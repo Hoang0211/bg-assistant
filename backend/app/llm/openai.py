@@ -4,7 +4,7 @@ import base64
 import json
 from collections.abc import Sequence
 
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from openai import AsyncOpenAI, pydantic_responses_function_tool
 from openai.types.responses import (
     Response,
@@ -68,6 +68,10 @@ def _message_items(messages: Sequence[BaseMessage]) -> list[ResponseInputItemPar
     for message in messages:
         if isinstance(message, HumanMessage):
             items.append({"role": "user", "content": _text(message)})
+        elif isinstance(message, SystemMessage):
+            # Our code's notes inside the conversation, such as the games a search found: the
+            # developer role, so the model doesn't take them for the user's words.
+            items.append({"role": "developer", "content": _text(message)})
         elif isinstance(message, AIMessage):
             if text := _text(message):
                 items.append({"role": "assistant", "content": text})
