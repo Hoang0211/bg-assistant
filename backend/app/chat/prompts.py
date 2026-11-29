@@ -7,9 +7,10 @@ prompt cache can reuse it.
 from collections.abc import Sequence
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
+from langchain_core.messages.tool import ToolCall
 
 from app.chat.state import GameCard, RecommendationResult
-from app.chat.tools import ASK_USER
+from app.chat.tools import ASK_USER, OFFER_WEB_SEARCH
 from app.db.models import Game
 from app.retrieval.recommend import RelaxedFilter
 
@@ -66,10 +67,23 @@ question, search again with other words.
 - Answer only from the excerpts, never from general knowledge. Use every excerpt that covers \
 the question, not only the first. If they cover it only in part, answer that part and say \
 what's missing; if none covers it, say the rulebook doesn't seem to.
+- If the rulebook doesn't cover a rules question, or part of it, and you have offer_web_search, \
+answer what it covers and say what's missing, then offer it in the same reply, with a query \
+that names the game and what's missing. Never offer it for anything else.
 - Cite the page of each fact with the game's name from its excerpt, as [Catan p. 12] or \
 [Seafarers pp. 6–7].
 - When an expansion's rule changes a base game rule, say so.
 - Answer first, in a few sentences."""
+
+WEB_INSTRUCTIONS = """\
+The user's rulebook doesn't cover their last rules question, or part of it, and they agreed to \
+a web search: the assistant's offer names what's missing. Search the web and answer only that, \
+briefly. Prefer official sources: the publisher's FAQ or errata, then the designer's answers, \
+then well-known community answers. Say when sources disagree, and when you find no clear \
+answer. Don't say that the answer is from the web: the user is already shown that."""
+
+# Starts every web answer, written by the code so it's always there in the same words.
+WEB_LABEL = "From the web, not your rulebook:\n\n"
 
 # Asked when a recommendation request has no player count: a game that can't seat everyone is no
 # recommendation, while a missing play time or genre only makes the search broader.
@@ -82,11 +96,30 @@ PLAYERS_OPTIONS = ["2", "3", "4", "5", "6 or more", "It doesn't matter"]
 # Sent when the model's reply has no text, such as a refusal, so the user always gets an answer.
 FALLBACK_REPLY = "Sorry, I couldn't write a reply to that. Please try again."
 
-# Added to the rules agent's last call for a message, which has no tools.
+# Added to the rules agent's last call for a message, which can't look anything up.
 LAST_ROUND_NOTE = (
-    "You've used all your searches for this message. Answer from the excerpts you have, and say "
+    "You've used all your lookups for this message. Answer from the excerpts you have, and say "
     "what you couldn't find."
 )
+
+# Asked when the rules agent offers a web search; only the first option searches, and anything
+# else goes to the router, so "No thanks" gets a short reply and a new question is answered.
+WEB_QUESTION = "Search the web for this?"
+WEB_OPTIONS = ["Search the web", "No thanks"]
+
+
+# The rules agent's tools that ask the user something; their results are the user's answers.
+_ASKING = {ASK_USER.name, OFFER_WEB_SEARCH.name}
+
+
+def _question(call: ToolCall) -> str | None:
+    """What the user is asked when the rules agent makes this call, if anything."""
+    if call["name"] == ASK_USER.name:
+        question: str = call["args"]["question"]
+        return question
+    if call["name"] == OFFER_WEB_SEARCH.name:
+        return WEB_QUESTION
+    return None
 
 
 def format_conversation(messages: Sequence[BaseMessage], limit: int) -> str:
@@ -103,12 +136,9 @@ def format_conversation(messages: Sequence[BaseMessage], limit: int) -> str:
         elif isinstance(message, AIMessage):
             if message.text:
                 lines.append(f"Assistant: {message.text}")
-            lines.extend(
-                f"Assistant: {call['args']['question']}"
-                for call in message.tool_calls
-                if call["name"] == ASK_USER.name
-            )
-        elif isinstance(message, ToolMessage) and message.name == ASK_USER.name:
+            questions = (_question(call) for call in message.tool_calls)
+            lines.extend(f"Assistant: {question}" for question in questions if question)
+        elif isinstance(message, ToolMessage) and message.name in _ASKING:
             lines.append(f"User: {message.text}")
     return "\n\n".join(lines[-limit:])
 

@@ -1,5 +1,6 @@
 """The rules path: an agent that finds the game, searches its rulebooks and answers with page
-citations, asking the user when it can't tell which game or expansions they mean."""
+citations, asking the user when it can't tell which game or expansions they mean, and offering a
+web search when the rulebook doesn't cover the question."""
 
 from collections.abc import Sequence
 from typing import Literal
@@ -18,12 +19,19 @@ from langgraph.types import interrupt
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.chat.prompts import LAST_ROUND_NOTE, RULES_INSTRUCTIONS, format_scope
+from app.chat.prompts import (
+    LAST_ROUND_NOTE,
+    RULES_INSTRUCTIONS,
+    WEB_OPTIONS,
+    WEB_QUESTION,
+    format_scope,
+)
 from app.chat.state import ChatContext, ChatState, ChatUpdate, Citation, Clarification
 from app.chat.stream_reply import stream_reply
 from app.chat.tools import (
     ASK_USER,
     FIND_GAMES,
+    OFFER_WEB_SEARCH,
     SEARCH_RULES,
     AskUserArgs,
     FindGamesArgs,
@@ -32,10 +40,13 @@ from app.chat.tools import (
     format_games,
     search_rules,
 )
+from app.config import Settings
 from app.db.models import Game
+from app.llm.base import Tool
 from app.retrieval.hybrid import SearchResult
 
-_TOOLS = [FIND_GAMES, SEARCH_RULES, ASK_USER]
+# The tools that look something up; only these count toward the agent's rounds.
+_LOOKUPS = [FIND_GAMES, SEARCH_RULES]
 
 
 async def _scope_note(session: AsyncSession, game_id: int, expansion_ids: list[int]) -> str | None:
@@ -54,15 +65,25 @@ async def _scope_note(session: AsyncSession, game_id: int, expansion_ids: list[i
 def _tool_rounds(messages: Sequence[BaseMessage]) -> int:
     """The agent's searches and game lookups since the user's last message; its questions to the
     user don't count."""
+    lookups = {tool.name for tool in _LOOKUPS}
     rounds = 0
     for message in reversed(messages):
         if isinstance(message, HumanMessage):
             break
         if isinstance(message, AIMessage) and any(
-            call["name"] != ASK_USER.name for call in message.tool_calls
+            call["name"] in lookups for call in message.tool_calls
         ):
             rounds += 1
     return rounds
+
+
+def _tools(settings: Settings, lookups_left: bool) -> list[Tool]:
+    """The tools the agent may call now: the lookups and its questions only while it has rounds
+    left, and the web search offer whenever it's turned on."""
+    tools = [*_LOOKUPS, ASK_USER] if lookups_left else []
+    if settings.web_search_enabled:
+        tools.append(OFFER_WEB_SEARCH)
+    return tools
 
 
 async def rules_agent(state: ChatState, runtime: Runtime[ChatContext]) -> ChatUpdate:
@@ -70,7 +91,7 @@ async def rules_agent(state: ChatState, runtime: Runtime[ChatContext]) -> ChatUp
 
     Notes for this call only are added after the conversation, so its start stays the same for
     OpenAI's prompt cache: which game the chat is about, and, once the agent has used its tool
-    rounds, that it must answer now, with no tools left to call.
+    rounds, that it must answer now, with nothing left to look up.
     """
     context = runtime.context
     settings = context.settings
@@ -81,9 +102,8 @@ async def rules_agent(state: ChatState, runtime: Runtime[ChatContext]) -> ChatUp
             scope = await _scope_note(session, game_id, state.get("expansion_ids", []))
         if scope is not None:
             notes.append(SystemMessage(scope))
-    tools = _TOOLS
-    if _tool_rounds(messages) >= settings.agent_tool_rounds:
-        tools = []
+    lookups_left = _tool_rounds(messages) < settings.agent_tool_rounds
+    if not lookups_left:
         notes.append(SystemMessage(LAST_ROUND_NOTE))
     message = await stream_reply(
         runtime,
@@ -92,7 +112,7 @@ async def rules_agent(state: ChatState, runtime: Runtime[ChatContext]) -> ChatUp
         settings.chat_max_output_tokens,
         RULES_INSTRUCTIONS,
         [*messages, *notes],
-        tools,
+        _tools(settings, lookups_left),
     )
     return {"messages": [message]}
 
@@ -103,8 +123,9 @@ def _calls(state: ChatState) -> list[ToolCall]:
     return message.tool_calls
 
 
-def after_agent(state: ChatState) -> Literal["tools", "clarify", "answer"]:
-    """Run the tool the agent called, ask the user its question, or end with its answer.
+def after_agent(state: ChatState) -> Literal["tools", "clarify", "confirm_web", "answer"]:
+    """Run the tool the agent called, ask the user its question or whether to search the web, or
+    end with its answer.
 
     The provider asks for one tool call per reply, so the first call decides.
     """
@@ -113,6 +134,8 @@ def after_agent(state: ChatState) -> Literal["tools", "clarify", "answer"]:
         return "answer"
     if calls[0]["name"] == ASK_USER.name:
         return "clarify"
+    if calls[0]["name"] == OFFER_WEB_SEARCH.name:
+        return "confirm_web"
     return "tools"
 
 
@@ -179,17 +202,38 @@ async def run_tools(state: ChatState, runtime: Runtime[ChatContext]) -> ChatUpda
     return update
 
 
+def _ask(call: ToolCall, question: Clarification) -> ChatUpdate:
+    """Stop until the user answers, then give the answer as the call's result.
+
+    LangGraph runs the node again from the start when the answer comes, so nothing may happen
+    before interrupt().
+    """
+    answer = interrupt(question)
+    return {"messages": [ToolMessage(str(answer), tool_call_id=_call_id(call), name=call["name"])]}
+
+
 async def clarify(state: ChatState) -> ChatUpdate:
-    """Stop until the user answers the agent's question, then give the answer as the tool's
-    result.
+    """Ask the user the agent's question.
 
     The graph then sends the answer to the router, as with the player count question, so a reply
-    about something else is answered on its own path. LangGraph runs the node again from the
-    start when the answer comes, so nothing happens before interrupt().
+    about something else is answered on its own path.
     """
     call = _calls(state)[0]
     args = AskUserArgs.model_validate(call["args"])
-    answer = interrupt(
-        Clarification(question=args.question, options=args.options, multiple=args.multiple)
+    return _ask(
+        call, Clarification(question=args.question, options=args.options, multiple=args.multiple)
     )
-    return {"messages": [ToolMessage(str(answer), tool_call_id=_call_id(call), name=call["name"])]}
+
+
+async def confirm_web(state: ChatState) -> ChatUpdate:
+    """Ask the user whether to search the web for the question the rulebook doesn't cover."""
+    call = _calls(state)[0]
+    return _ask(call, Clarification(question=WEB_QUESTION, options=WEB_OPTIONS, multiple=False))
+
+
+def after_confirm(state: ChatState) -> Literal["web_answer", "router"]:
+    """Search when the user picked "Search the web"; anything else goes to the router, so "No
+    thanks" gets a short reply and a question typed instead is answered on its own path."""
+    if state["messages"][-1].text == WEB_OPTIONS[0]:
+        return "web_answer"
+    return "router"

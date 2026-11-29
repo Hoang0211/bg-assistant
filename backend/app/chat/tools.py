@@ -1,5 +1,5 @@
-"""The rules agent's tools: find the game a question is about, search its rulebooks, and ask the
-user when it can't tell."""
+"""The rules agent's tools: find the game a question is about, search its rulebooks, ask the user
+when it can't tell, and offer a web search when the rulebook doesn't cover all of the question."""
 
 import json
 from collections import defaultdict
@@ -233,4 +233,20 @@ ASK_USER = Tool(
     "Ask the user a question and wait for the answer. Use it only when you can't answer without "
     "it: which game they mean when several match, or which expansions are in play.",
     AskUserArgs,
+)
+
+
+class OfferWebSearchArgs(BaseModel):
+    query: str = Field(
+        description="What the rulebook didn't answer, with the game's name, e.g. 'Catan can the "
+        "robber be moved onto the desert'."
+    )
+
+
+OFFER_WEB_SEARCH = Tool(
+    "offer_web_search",
+    "Offer to search the web, only when the rulebook's excerpts don't answer a rules question, or "
+    "part of it, and you've told the user what's missing. The user decides; if they agree, the "
+    "web answer is written for you.",
+    OfferWebSearchArgs,
 )

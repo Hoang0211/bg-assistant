@@ -8,7 +8,7 @@ from langchain_core.messages.tool import tool_call
 from langgraph.runtime import Runtime
 
 from app.chat.prompts import FALLBACK_REPLY
-from app.chat.state import ChatContext
+from app.chat.state import ChatContext, WebPage
 from app.llm.base import ReasoningEffort, Tool
 
 logger = logging.getLogger(__name__)
@@ -22,25 +22,41 @@ async def stream_reply(
     instructions: str,
     messages: Sequence[BaseMessage],
     tools: Sequence[Tool] = (),
+    web_search: bool = False,
+    label: str = "",
 ) -> AIMessage:
     """The model's reply to the conversation, its text sent to the stream as it's written.
 
     With tools, the reply may call one instead of answering, and the message carries the call.
-    A reply with neither text nor a call, such as a refusal, becomes a short apology, sent to the
-    stream too, so the user is never left without an answer.
+    With web search, the model may search the web, and the message keeps the pages it cites in
+    its metadata. A label is streamed first and starts the message's text, so the code, not the
+    model, says where an answer comes from. A reply with neither text nor a call, such as a
+    refusal, becomes a short apology, sent to the stream too, so the user is never left without
+    an answer.
     """
 
     def on_text(piece: str) -> None:
         runtime.stream_writer({"token": piece})
 
+    if label:
+        on_text(label)
     reply = await runtime.context.llm.chat(
-        model, instructions, messages, tools, max_output_tokens, reasoning_effort, on_text
+        model,
+        instructions,
+        messages,
+        tools,
+        max_output_tokens,
+        reasoning_effort,
+        on_text,
+        web_search,
     )
     calls = [
         tool_call(name=call.name, args=call.arguments, id=call.id) for call in reply.tool_calls
     ]
+    pages = [WebPage(title=source.title, url=source.url) for source in reply.web_sources]
+    metadata = {"web_sources": pages} if pages else {}
     if reply.text.strip() or calls:
-        return AIMessage(reply.text, tool_calls=calls)
+        return AIMessage(label + reply.text, tool_calls=calls, response_metadata=metadata)
     logger.warning("the %s reply had no text; sending the fallback reply", model)
     on_text(FALLBACK_REPLY)
-    return AIMessage(FALLBACK_REPLY)
+    return AIMessage(label + FALLBACK_REPLY)

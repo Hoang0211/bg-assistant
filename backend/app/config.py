@@ -119,6 +119,10 @@ class Settings(BaseSettings):
     # many, it must answer from what it has, so a confused agent can't loop and keep spending.
     agent_tool_rounds: int = 5
 
+    # Whether the rules agent may offer to search the web when the rulebook doesn't cover a
+    # question; each search the user agrees to is billed by OpenAI on top of the tokens.
+    web_search_enabled: bool = True
+
     # The answer check's full answers quote the rulebooks, so they're written here, git-ignored,
     # instead of to the committed reports.
     eval_answers_dir: Path = Path("data/answer-checks")

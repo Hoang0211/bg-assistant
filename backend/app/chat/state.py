@@ -56,6 +56,13 @@ class Citation(TypedDict):
     page_end: int
 
 
+class WebPage(TypedDict):
+    """A page a web answer cites, kept with its message, so the UI can link to it."""
+
+    title: str
+    url: str
+
+
 # The state holds plain data (dicts, lists, LangChain messages) only: the checkpointer saves it,
 # and LangGraph warns that loading other classes from a checkpoint will be blocked.
 class _Written(TypedDict, total=False):

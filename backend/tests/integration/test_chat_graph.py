@@ -272,5 +272,6 @@ async def test_graph_makes_the_agent_answer_once_its_tool_rounds_are_used(
     state = await graph.ainvoke(QUESTION, CONFIG, context=chat_context(llm, sessionmaker))
 
     assert len(llm.chat_calls) == rounds + 1
-    assert llm.chat_calls[-1].tools == []
+    # Nothing left to look up: only the web search can still be offered.
+    assert [tool.name for tool in llm.chat_calls[-1].tools] == ["offer_web_search"]
     assert state["messages"][-1].text == "I couldn't find that in the rulebook."

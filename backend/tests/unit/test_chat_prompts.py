@@ -4,6 +4,7 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from app.chat.prompts import (
+    WEB_QUESTION,
     format_conversation,
     format_genres,
     format_recommendations,
@@ -64,6 +65,20 @@ def test_format_conversation_writes_the_agents_question_and_the_users_answer() -
         "User: Can ships move past the robber?\n\n"
         "Assistant: Which expansions are in play?\n\n"
         "User: Seafarers"
+    )
+
+
+def test_format_conversation_writes_the_web_search_offer_and_the_users_answer() -> None:
+    offer = {"id": "call_1", "name": "offer_web_search", "args": {"query": "catan robber desert"}}
+    messages = [
+        AIMessage("The rulebook doesn't cover this.", tool_calls=[offer]),
+        ToolMessage("No thanks", tool_call_id="call_1", name="offer_web_search"),
+    ]
+
+    assert format_conversation(messages, limit=10) == (
+        "Assistant: The rulebook doesn't cover this.\n\n"
+        f"Assistant: {WEB_QUESTION}\n\n"
+        "User: No thanks"
     )
 
 

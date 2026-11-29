@@ -9,7 +9,7 @@ from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.chat.state import ChatContext
-from app.config import get_settings
+from app.config import Settings, get_settings
 from app.db.models import Chunk, ChunkType, Game, Rulebook, RulebookStatus
 from app.ingestion.elements import Element
 from app.ingestion.embedder import FakeEmbedder
@@ -97,23 +97,29 @@ def wanted(**asked: Any) -> RecommendationFilter:
 
 
 def chat_context(
-    llm: LLMProvider, sessionmaker: async_sessionmaker[AsyncSession] | None = None
+    llm: LLMProvider,
+    sessionmaker: async_sessionmaker[AsyncSession] | None = None,
+    settings: Settings | None = None,
 ) -> ChatContext:
-    """What a chat run is given, with the fake embedder.
+    """What a chat run is given, with the fake embedder and the test settings unless others are
+    given.
 
     Without a sessionmaker the sessions are bound to nothing, for runs that never open one.
     """
-    return ChatContext(get_settings(), llm, sessionmaker or async_sessionmaker(), FakeEmbedder())
+    return ChatContext(
+        settings or get_settings(), llm, sessionmaker or async_sessionmaker(), FakeEmbedder()
+    )
 
 
 def chat_runtime(
     llm: LLMProvider,
     sessionmaker: async_sessionmaker[AsyncSession] | None = None,
     stream: list[Any] | None = None,
+    settings: Settings | None = None,
 ) -> Runtime[ChatContext]:
     """What a chat node gets in a run: the chat context and the custom stream."""
     return Runtime(
-        context=chat_context(llm, sessionmaker),
+        context=chat_context(llm, sessionmaker, settings),
         stream_writer=(stream if stream is not None else []).append,
     )
 

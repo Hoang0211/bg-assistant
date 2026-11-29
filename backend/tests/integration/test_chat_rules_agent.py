@@ -39,10 +39,11 @@ async def test_rules_agent_tells_the_agent_which_game_the_chat_is_about(
     assert llm.chat_calls[0].messages == [QUESTION, SystemMessage(format_scope(catan, [seafarers]))]
 
 
-async def test_rules_agent_leaves_out_a_deleted_game(
+async def test_rules_agent_adds_no_scope_note_for_a_deleted_game(
     sessionmaker: async_sessionmaker[AsyncSession],
 ) -> None:
-    llm = FakeLLMProvider(["Which game is this about?"])
+    # No game 999 in the library: the chat's game was deleted since it was saved.
+    llm = FakeLLMProvider(["Which game do you mean?"])
     state: ChatState = {"messages": [QUESTION], "game_id": 999, "expansion_ids": []}
 
     await rules_agent(state, chat_runtime(llm, sessionmaker))
@@ -94,7 +95,7 @@ async def test_run_tools_returns_the_excerpts_with_their_citations_and_saves_the
     assert (update.get("game_id"), update.get("expansion_ids")) == (catan.id, [seafarers.id])
 
 
-async def test_run_tools_keeps_the_scope_when_a_search_finds_nothing(
+async def test_run_tools_saves_no_scope_when_a_search_finds_nothing(
     db_session: AsyncSession, sessionmaker: async_sessionmaker[AsyncSession]
 ) -> None:
     catan = await add_game(db_session, "Catan")
@@ -102,13 +103,7 @@ async def test_run_tools_keeps_the_scope_when_a_search_finds_nothing(
 
     update = await run_tools(state, chat_runtime(FakeLLMProvider([]), sessionmaker))
 
-    assert update == {
-        "messages": [
-            ToolMessage(
-                "None of these games has a searchable rulebook.",
-                tool_call_id="call_1",
-                name="search_rules",
-                artifact=[],
-            )
-        ]
-    }
+    [message] = update.get("messages", [])
+    assert message.text == "None of these games has a searchable rulebook."
+    # With no scope keys in the update, LangGraph keeps the chat's scope as it was.
+    assert "game_id" not in update and "expansion_ids" not in update
