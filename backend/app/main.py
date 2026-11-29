@@ -11,7 +11,7 @@ from app.api import games, health, rulebooks
 from app.api.error_handlers import register_error_handlers
 from app.config import get_settings
 from app.db.session import create_db_engine, create_sessionmaker
-from app.ingestion.embedder import BgeEmbedder
+from app.ingestion.embedder import BgeEmbedder, LazyEmbedder
 from app.ingestion.jobs import IngestionWorker
 from app.ingestion.parsers import LlmParser
 from app.log_setup import configure_logging
@@ -29,12 +29,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     app.state.engine = create_db_engine(settings)
     app.state.sessionmaker = create_sessionmaker(app.state.engine)
 
+    # One embedder for ingestion and the chat's searches, loaded on its first use.
+    app.state.embedder = LazyEmbedder(partial(BgeEmbedder, settings.embedding_model))
     parser = LlmParser(settings)
     worker = IngestionWorker(
-        app.state.sessionmaker,
-        settings.upload_dir,
-        parser,
-        partial(BgeEmbedder, settings.embedding_model),
+        app.state.sessionmaker, settings.upload_dir, parser, app.state.embedder
     )
     app.state.ingestion_worker = worker
     worker_task: asyncio.Task[None] | None = None

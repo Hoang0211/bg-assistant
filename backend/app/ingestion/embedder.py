@@ -1,8 +1,13 @@
+import logging
 import math
 import random
+import threading
+from collections.abc import Callable
 from typing import Protocol
 
 from app.db.models import EMBEDDING_DIMENSION
+
+logger = logging.getLogger(__name__)
 
 # BGE expects this before a search query, but not before the passages being searched.
 QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
@@ -58,3 +63,34 @@ class BgeEmbedder:
             QUERY_PREFIX + text, normalize_embeddings=True
         ).tolist()
         return vector
+
+
+class LazyEmbedder:
+    """An embedder created on its first use, so starting the app doesn't wait for the model.
+
+    The app shares one between the ingestion worker and the chat, so the model loads once. Calls
+    come from worker threads (`asyncio.to_thread`), so a lock makes sure two of them can't both
+    load it; a load that fails is tried again on the next call.
+    """
+
+    def __init__(self, make_embedder: Callable[[], Embedder]) -> None:
+        self._make_embedder = make_embedder
+        self._embedder: Embedder | None = None
+        self._lock = threading.Lock()
+
+    def load(self) -> Embedder:
+        """The embedder, created first if no call has created it yet."""
+        with self._lock:
+            if self._embedder is None:
+                logger.info("loading the embedding model")
+                self._embedder = self._make_embedder()
+            return self._embedder
+
+    def count_tokens(self, text: str) -> int:
+        return self.load().count_tokens(text)
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        return self.load().embed_documents(texts)
+
+    def embed_query(self, text: str) -> list[float]:
+        return self.load().embed_query(text)
