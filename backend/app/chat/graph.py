@@ -25,6 +25,8 @@ from app.chat.nodes.rules_agent import (
 from app.chat.nodes.web_answer import web_answer
 from app.chat.state import ChatContext, ChatState, Route
 
+ChatGraph = CompiledStateGraph[ChatState, ChatContext, ChatState, ChatState]
+
 
 def _after_router(state: ChatState) -> Route:
     route = state.get("route")
@@ -32,9 +34,7 @@ def _after_router(state: ChatState) -> Route:
     return route
 
 
-def build_graph(
-    checkpointer: BaseCheckpointSaver[str] | None = None,
-) -> CompiledStateGraph[ChatState, ChatContext, ChatState, ChatState]:
+def build_graph(checkpointer: BaseCheckpointSaver[str] | None = None) -> ChatGraph:
     """The compiled graph; the checkpointer saves each conversation's state between messages."""
     builder = StateGraph(ChatState, context_schema=ChatContext)
     builder.add_node("router", route_message)

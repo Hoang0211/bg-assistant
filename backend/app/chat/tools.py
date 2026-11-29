@@ -165,6 +165,10 @@ SEARCH_RULES = Tool(
     SearchRulesArgs,
 )
 
+# The tools that look something up, as opposed to asking the user: only these count toward the
+# agent's rounds, and the chat shows each call while it runs.
+LOOKUPS = [FIND_GAMES, SEARCH_RULES]
+
 
 @dataclass(frozen=True)
 class RulesSearch:

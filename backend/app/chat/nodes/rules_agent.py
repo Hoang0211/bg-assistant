@@ -31,6 +31,7 @@ from app.chat.stream_reply import stream_reply
 from app.chat.tools import (
     ASK_USER,
     FIND_GAMES,
+    LOOKUPS,
     OFFER_WEB_SEARCH,
     SEARCH_RULES,
     AskUserArgs,
@@ -44,9 +45,6 @@ from app.config import Settings
 from app.db.models import Game
 from app.llm.base import Tool
 from app.retrieval.hybrid import SearchResult
-
-# The tools that look something up; only these count toward the agent's rounds.
-_LOOKUPS = [FIND_GAMES, SEARCH_RULES]
 
 
 async def _scope_note(session: AsyncSession, game_id: int, expansion_ids: list[int]) -> str | None:
@@ -65,7 +63,7 @@ async def _scope_note(session: AsyncSession, game_id: int, expansion_ids: list[i
 def _tool_rounds(messages: Sequence[BaseMessage]) -> int:
     """The agent's searches and game lookups since the user's last message; its questions to the
     user don't count."""
-    lookups = {tool.name for tool in _LOOKUPS}
+    lookups = {tool.name for tool in LOOKUPS}
     rounds = 0
     for message in reversed(messages):
         if isinstance(message, HumanMessage):
@@ -80,7 +78,7 @@ def _tool_rounds(messages: Sequence[BaseMessage]) -> int:
 def _tools(settings: Settings, lookups_left: bool) -> list[Tool]:
     """The tools the agent may call now: the lookups and its questions only while it has rounds
     left, and the web search offer whenever it's turned on."""
-    tools = [*_LOOKUPS, ASK_USER] if lookups_left else []
+    tools = [*LOOKUPS, ASK_USER] if lookups_left else []
     if settings.web_search_enabled:
         tools.append(OFFER_WEB_SEARCH)
     return tools

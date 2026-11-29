@@ -4,11 +4,15 @@ from typing import Any
 
 import pymupdf
 from httpx2 import AsyncClient
+from langchain_core.runnables import RunnableConfig
 from langgraph.runtime import Runtime
+from langgraph.types import Command
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.chat.state import ChatContext
+from app.chat.graph import ChatGraph
+from app.chat.state import ChatContext, ChatState
+from app.chat.streaming import ChatEvent, stream_events
 from app.config import Settings, get_settings
 from app.db.models import Chunk, ChunkType, Game, Rulebook, RulebookStatus
 from app.ingestion.elements import Element
@@ -122,6 +126,14 @@ def chat_runtime(
         context=chat_context(llm, sessionmaker, settings),
         stream_writer=(stream if stream is not None else []).append,
     )
+
+
+async def chat_events(
+    graph: ChatGraph, run: ChatState | Command[str], context: ChatContext
+) -> list[ChatEvent]:
+    """Every event of one run of the conversation, in order."""
+    config: RunnableConfig = {"configurable": {"thread_id": "conversation-1"}}
+    return [event async for event in stream_events(graph, run, config, context)]
 
 
 def tool_reply(name: str, call_id: str = "call_1", **arguments: Any) -> ChatReply:

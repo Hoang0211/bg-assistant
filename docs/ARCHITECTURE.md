@@ -174,7 +174,7 @@ START → router ─┬─ recommendation → extract_filters ─(no player coun
 
 **API:**
 - `POST /api/chat {game_id?, expansion_ids?}` creates a conversation. A given game is written into the graph state straight away, so the agent doesn't ask which game.
-- `POST /api/chat/{id}/messages {text}` runs the graph and streams SSE events: `route`, `token`, `tool_call`, `clarification`, `citations`, `recommendations`, `web_sources`, `done`. On an interrupt the stream sends `clarification` (question and options) and closes.
+- `POST /api/chat/{id}/messages {text}` runs the graph and streams SSE events, each a model with a `type` field (`ChatEvent` in `streaming.py`), so the API publishes their schema and the frontend's types are generated from it: `route`, `token`, `tool_call` (the agent's lookups only), `clarification`, `citations`, `recommendations`, `web_sources`, `done`. Every stream ends with `done`, so one without it was cut off. On an interrupt the stream sends `clarification` (question, options and `multiple`), then `done`.
 - `POST /api/chat/{id}/resume {answer}` continues with `Command(resume=answer)` and streams the same events.
 - `GET /api/chat/{id}` loads history and any open question from `graph.aget_state()`.
 - `PATCH /api/chat/{id}/scope` sets the game and expansions by hand (`graph.aupdate_state()`).
