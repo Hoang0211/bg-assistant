@@ -17,6 +17,10 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
     database_url: str = "postgresql+psycopg://bg:bg@localhost:5432/bg_assistant"
 
+    # The most connections the chat's checkpointer keeps open; it opens them only when a chat
+    # needs one, so starting the app connects to nothing.
+    checkpoint_pool_size: int = 5
+
     # Relative paths are resolved from the directory the app runs in (backend/).
     upload_dir: Path = Path("data/uploads")
 
@@ -114,6 +118,13 @@ class Settings(BaseSettings):
     # The router and the recommendation request read only this many of the latest messages: the
     # request being made, and enough before it for a follow-up like "something shorter".
     recent_messages: int = 10
+
+    # How many conversations are kept: creating one more deletes the least recently used, with
+    # its saved state, so the sidebar and the checkpointer's tables don't grow forever.
+    max_conversations: int = 10
+
+    # A conversation's title is its first message, cut at a word to this many characters.
+    conversation_title_length: int = 60
 
     # The rules agent's tool calls for one message (finding the game, searching): after this
     # many, it must answer from what it has, so a confused agent can't loop and keep spending.

@@ -6,9 +6,12 @@ from functools import partial
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
 from app.api import games, health, rulebooks
 from app.api.error_handlers import register_error_handlers
+from app.chat.checkpointer import create_checkpoint_pool
+from app.chat.graph import build_graph
 from app.config import get_settings
 from app.db.session import create_db_engine, create_sessionmaker
 from app.ingestion.embedder import BgeEmbedder, LazyEmbedder
@@ -28,6 +31,12 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
     app.state.engine = create_db_engine(settings)
     app.state.sessionmaker = create_sessionmaker(app.state.engine)
+
+    # The chat graph, saving each conversation's state through the checkpointer's pool, which
+    # connects only when a chat needs it.
+    app.state.checkpoint_pool = create_checkpoint_pool(settings)
+    await app.state.checkpoint_pool.open()
+    app.state.graph = build_graph(AsyncPostgresSaver(app.state.checkpoint_pool))
 
     # One embedder for ingestion and the chat's searches, loaded on its first use.
     app.state.embedder = LazyEmbedder(partial(BgeEmbedder, settings.embedding_model))
@@ -52,6 +61,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         with suppress(asyncio.CancelledError):
             await worker_task
     await parser.aclose()
+    await app.state.checkpoint_pool.close()
     await app.state.engine.dispose()
 
 

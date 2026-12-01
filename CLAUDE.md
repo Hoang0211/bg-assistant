@@ -17,7 +17,7 @@ Run `just` to list everything. The main ones:
 - `just dev`: Postgres in Docker plus both dev servers with reload. `just db` starts only Postgres.
 - `just up` / `just down`: the whole app in containers / remove the containers (the database and the downloaded models are kept in volumes).
 - `just lint`, `just format`, `just test`, `just e2e`: also available per side, e.g. `just test-backend`.
-- `just migrate`: apply Alembic migrations. After a model change, run `uv run alembic revision --autogenerate -m "..."` against a migrated dev database and check the file; a test (`alembic check`) fails until the migration exists.
+- `just migrate`: apply Alembic migrations and create the chat checkpointer's tables. After a model change, run `uv run alembic revision --autogenerate -m "..."` against a migrated dev database and check the file; a test (`alembic check`) fails until the migration exists.
 - `just gen-types`: regenerate `frontend/openapi.json` and `frontend/src/api/schema.d.ts` from the backend. Run it after any API change; CI's contract job fails if they're stale.
 
 ## Conventions

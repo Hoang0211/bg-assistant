@@ -1,16 +1,20 @@
 import uuid
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
 import pymupdf
 from httpx2 import AsyncClient
 from langchain_core.runnables import RunnableConfig
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.runtime import Runtime
 from langgraph.types import Command
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.chat.graph import ChatGraph
+from app.chat.checkpointer import create_checkpoint_pool
+from app.chat.graph import ChatGraph, build_graph
 from app.chat.state import ChatContext, ChatState
 from app.chat.streaming import ChatEvent, stream_events
 from app.config import Settings, get_settings
@@ -126,6 +130,18 @@ def chat_runtime(
         context=chat_context(llm, sessionmaker, settings),
         stream_writer=(stream if stream is not None else []).append,
     )
+
+
+@asynccontextmanager
+async def postgres_graph(database_url: str) -> AsyncGenerator[ChatGraph, None]:
+    """The chat graph saving to Postgres on a pool of its own, as one run of the backend has it.
+
+    The checkpointer writes through its own connections, so nothing it saves is rolled back: each
+    test uses thread ids of its own.
+    """
+    settings = get_settings().model_copy(update={"database_url": database_url})
+    async with create_checkpoint_pool(settings) as pool:
+        yield build_graph(AsyncPostgresSaver(pool))
 
 
 async def chat_events(
