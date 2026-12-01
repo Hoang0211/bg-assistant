@@ -10,15 +10,27 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.chat.graph import ChatGraph
 from app.chat.nodes.router import RouteChoice
-from app.chat.streaming import DoneEvent
+from app.chat.prompts import WEB_OPTIONS, WEB_QUESTION
+from app.chat.state import ChatState
+from app.chat.streaming import ClarificationEvent, DoneEvent
 from app.config import get_settings
 from app.db.models import Conversation
+from app.llm.base import ChatReply, ToolCall, Usage
 from app.llm.fake import FakeLLMProvider
-from app.services.conversations import create_conversation, stream_conversation, thread_config
+from app.services.conversations import (
+    ConversationNotFoundError,
+    create_conversation,
+    get_conversation,
+    stream_conversation,
+    thread_config,
+    waiting_question,
+)
 from tests.helpers import chat_context, postgres_graph
 
 SETTINGS = get_settings()
 LONG_AGO = datetime(2026, 1, 1, tzinfo=UTC)
+HI: ChatState = {"messages": [HumanMessage("Hi!")]}
+ROBBER: ChatState = {"messages": [HumanMessage("Can the robber go on the desert?")]}
 
 
 async def _add_used(db_session: AsyncSession, graph: ChatGraph, count: int) -> list[Conversation]:
@@ -45,6 +57,50 @@ def _checkpointer(graph: ChatGraph) -> BaseCheckpointSaver[str]:
     checkpointer = graph.checkpointer
     assert isinstance(checkpointer, BaseCheckpointSaver)
     return checkpointer
+
+
+async def test_get_conversation_returns_it(db_session: AsyncSession) -> None:
+    conversation = Conversation(title="Hi!")
+    db_session.add(conversation)
+    await db_session.flush()
+
+    assert await get_conversation(db_session, conversation.id) is conversation
+
+
+async def test_get_conversation_raises_for_a_missing_one(db_session: AsyncSession) -> None:
+    with pytest.raises(ConversationNotFoundError):
+        await get_conversation(db_session, 0)
+
+
+async def test_waiting_question_returns_the_question_the_last_run_stopped_on(
+    database_url: str,
+) -> None:
+    offer = ChatReply(
+        "Not covered.",
+        True,
+        Usage(0, 0, 0, 0),
+        [ToolCall("call_1", "offer_web_search", {"query": "catan robber desert"})],
+    )
+    llm = FakeLLMProvider([RouteChoice(route="rules_question"), offer])
+    async with postgres_graph(database_url) as graph:
+        # An id no conversation has, and no other test uses: saved state isn't rolled back.
+        await graph.ainvoke(ROBBER, thread_config(-1), context=chat_context(llm))
+
+        question = await waiting_question(graph, -1)
+
+    assert question == ClarificationEvent(
+        question=WEB_QUESTION, options=WEB_OPTIONS, multiple=False
+    )
+
+
+async def test_waiting_question_returns_none_when_the_last_run_asked_nothing(
+    database_url: str,
+) -> None:
+    llm = FakeLLMProvider([RouteChoice(route="other"), "Hello!"])
+    async with postgres_graph(database_url) as graph:
+        await graph.ainvoke(HI, thread_config(-2), context=chat_context(llm))
+
+        assert await waiting_question(graph, -2) is None
 
 
 async def test_create_conversation_saves_it_titled_from_its_first_message(

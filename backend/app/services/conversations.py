@@ -18,11 +18,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.chat.graph import ChatGraph
 from app.chat.state import ChatContext, ChatState
-from app.chat.streaming import ChatEvent, stream_events
+from app.chat.streaming import ChatEvent, ClarificationEvent, stream_events
 from app.config import Settings
 from app.db.models import Conversation
+from app.errors import NotFoundError
 
 logger = logging.getLogger(__name__)
+
+
+class ConversationNotFoundError(NotFoundError):
+    """Raised when no conversation has the requested id."""
 
 
 def conversation_title(message: str, length: int) -> str:
@@ -41,6 +46,22 @@ def conversation_title(message: str, length: int) -> str:
 def thread_config(conversation_id: int) -> RunnableConfig:
     """The graph's config for a conversation, whose id is the checkpointer's thread id."""
     return {"configurable": {"thread_id": str(conversation_id)}}
+
+
+async def get_conversation(session: AsyncSession, conversation_id: int) -> Conversation:
+    """Return the conversation with this id, or raise ConversationNotFoundError."""
+    conversation = await session.get(Conversation, conversation_id)
+    if conversation is None:
+        raise ConversationNotFoundError(f"conversation {conversation_id} does not exist")
+    return conversation
+
+
+async def waiting_question(graph: ChatGraph, conversation_id: int) -> ClarificationEvent | None:
+    """The question the conversation's last run stopped on, while it's unanswered."""
+    state = await graph.aget_state(thread_config(conversation_id))
+    if not state.interrupts:
+        return None
+    return ClarificationEvent(**state.interrupts[0].value)
 
 
 def _checkpointer(graph: ChatGraph) -> BaseCheckpointSaver[str]:

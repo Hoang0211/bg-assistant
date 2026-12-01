@@ -1,15 +1,22 @@
-"""Engine commands for the terminal: reindex, eval-ingest, eval, eval-text and eval-answers."""
+"""Engine commands for the terminal: reindex, eval-ingest, eval, eval-text, eval-answers and
+chat."""
 
 import argparse
 import asyncio
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.chat.checkpointer import create_checkpoint_pool
+from app.chat.graph import build_graph
+from app.chat.state import ChatContext
+from app.chat.terminal import chat
 from app.config import Settings, get_settings
 from app.db.models import Chunk, Rulebook, RulebookStatus
 from app.db.session import create_db_engine, create_sessionmaker
@@ -30,11 +37,12 @@ from app.evaluation.text_overlap import (
     least_kept_first,
     rulebook_overlaps,
 )
-from app.ingestion.embedder import BgeEmbedder, Embedder
+from app.ingestion.embedder import BgeEmbedder, Embedder, LazyEmbedder
 from app.ingestion.parsers import LlmParser, RulebookParser
 from app.ingestion.pipeline import ingest_rulebook
 from app.llm.base import create_llm_provider
 from app.log_setup import configure_logging
+from app.services.conversations import ConversationNotFoundError
 
 
 async def reindex(
@@ -105,6 +113,10 @@ def _parser() -> argparse.ArgumentParser:
     )
     commands.add_parser(
         "eval-answers", help="answer each golden question from its chunks and grade it (paid)"
+    )
+    chat_parser = commands.add_parser("chat", help="chat with the assistant (paid)")
+    chat_parser.add_argument(
+        "--conversation", type=int, help="continue this conversation instead of starting one"
     )
     return parser
 
@@ -242,6 +254,29 @@ async def _eval_answers(settings: Settings) -> int:
     return 0
 
 
+async def _chat(
+    settings: Settings, conversation_id: int | None, read: Callable[[str], str] = input
+) -> int:
+    """Chat in the terminal, saving to the dev database as the app does."""
+    engine = create_db_engine(settings)
+    llm = create_llm_provider(settings)
+    sessionmaker = create_sessionmaker(engine)
+    # Loaded on the first search, so a chat that never searches doesn't wait for the model.
+    embedder = LazyEmbedder(partial(BgeEmbedder, settings.embedding_model))
+    context = ChatContext(settings, llm, sessionmaker, embedder)
+    try:
+        async with create_checkpoint_pool(settings) as pool, sessionmaker() as session:
+            graph = build_graph(AsyncPostgresSaver(pool))
+            await chat(session, graph, context, conversation_id, read)
+    except ConversationNotFoundError as error:
+        print(error)
+        return 1
+    finally:
+        await llm.aclose()
+        await engine.dispose()
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     configure_logging()
     args = _parser().parse_args(argv)
@@ -250,6 +285,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     loop_factory = asyncio.SelectorEventLoop if sys.platform == "win32" else None
     if args.command == "reindex":
         return asyncio.run(_reindex(settings, args.game, args.reparse), loop_factory=loop_factory)
+    if args.command == "chat":
+        try:
+            return asyncio.run(_chat(settings, args.conversation), loop_factory=loop_factory)
+        except KeyboardInterrupt:
+            # Ctrl+C during a reply stops it, keeping what the conversation saved before.
+            print()
+            return 0
 
     # The eval commands work on their own database, on the same server.
     eval_settings = _eval_settings(settings)

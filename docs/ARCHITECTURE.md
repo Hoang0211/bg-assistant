@@ -53,8 +53,9 @@ bg-assistant/
 │  │  ├─ db/              session.py, models.py
 │  │  ├─ schemas/         Pydantic request and response models
 │  │  ├─ services/        games.py (game CRUD and the expansion rules), rulebooks.py (rulebook CRUD
-│  │  │                   and file storage), conversations.py (create, cap and stream
-│  │  │                   conversations); the API routes call these
+│  │  │                   and file storage), conversations.py (find, create, cap and
+│  │  │                   stream conversations, and the question one waits on); the API routes
+│  │  │                   call these
 │  │  ├─ llm/             base.py (LLMProvider protocol), openai.py, fake.py
 │  │  ├─ ingestion/       pdf_info.py (PyMuPDF: readable check, page count, page images, text
 │  │  │                   layer), llm_parser.py (page images → Markdown), markdown_elements.py
@@ -69,7 +70,8 @@ bg-assistant/
 │  │  └─ chat/            state.py (ChatState, and ChatContext: what each run is given), graph.py,
 │  │                      prompts.py, stream_reply.py (writes a node's answer into the stream),
 │  │                      streaming.py (graph stream → SSE events), tools.py (the rules agent's tools),
-│  │                      checkpointer.py (the Postgres checkpointer's pool and tables)
+│  │                      checkpointer.py (the Postgres checkpointer's pool and tables),
+│  │                      terminal.py (just chat: events printed, options picked by letter)
 │  │                      nodes/ router.py, recommend.py, rules_agent.py (the agent, its tools
 │  │                             node and its questions to the user), reply.py, web_answer.py
 │  ├─ eval/               golden_questions.json, library.json, reports/

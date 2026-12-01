@@ -138,3 +138,9 @@ eval-text:
 [working-directory: 'backend']
 eval-answers:
     uv run python -m app.cli eval-answers
+
+# Chat with the assistant in the terminal, saved to the dev database like the app's chats; each
+# reply spends a little OpenAI credit. `just chat --conversation 3` continues chat 3.
+[working-directory: 'backend']
+chat *args:
+    uv run python -m app.cli chat {{args}}

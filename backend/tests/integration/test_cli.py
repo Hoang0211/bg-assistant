@@ -1,4 +1,6 @@
+import asyncio
 import hashlib
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -143,6 +145,11 @@ def test_parser_reads_the_eval_answers_command() -> None:
     assert _parser().parse_args(["eval-answers"]).command == "eval-answers"
 
 
+def test_parser_reads_the_chat_command_and_its_conversation_option() -> None:
+    assert _parser().parse_args(["chat", "--conversation", "3"]).conversation == 3
+    assert _parser().parse_args(["chat"]).conversation is None
+
+
 def test_parser_reads_the_reparse_option() -> None:
     assert _parser().parse_args(["reindex", "--reparse"]).reparse is True
     assert _parser().parse_args(["reindex"]).reparse is False
@@ -179,6 +186,60 @@ async def test_reindex_command_closes_the_parsers_provider(
     await cli._reindex(settings, game_id=0, reparse=False)
 
     assert llm.closed
+
+
+def _no_input(prompt: str) -> str:
+    raise EOFError
+
+
+def _ctrl_c(prompt: str) -> str:
+    """Ctrl+C at the prompt. If the signal doesn't stop input(), as asyncio.run's own handler
+    doesn't, Windows then ends the input."""
+    signal.raise_signal(signal.SIGINT)
+    raise EOFError
+
+
+async def test_chat_command_closes_the_llm_provider(
+    database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    llm = FakeLLMProvider([])
+    monkeypatch.setattr(cli, "create_llm_provider", lambda settings: llm)
+
+    code = await cli._chat(Settings(database_url=database_url), None, _no_input)
+
+    assert code == 0
+    assert llm.closed
+
+
+def test_chat_command_ends_quietly_on_ctrl_c_at_the_prompt(database_url: str) -> None:
+    # Run as main() runs it, so asyncio.run's Ctrl+C handler is in place.
+    loop_factory = asyncio.SelectorEventLoop if sys.platform == "win32" else None
+    chat = cli._chat(Settings(database_url=database_url), None, _ctrl_c)
+
+    assert asyncio.run(chat, loop_factory=loop_factory) == 0
+
+
+async def test_chat_command_fails_for_a_missing_conversation(
+    database_url: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = await cli._chat(Settings(database_url=database_url), 0, _no_input)
+
+    assert code == 1
+    assert capsys.readouterr().out == "conversation 0 does not exist\n"
+
+
+def test_main_ends_the_chat_quietly_on_ctrl_c_during_a_reply(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    async def replying(settings: Settings, conversation_id: int | None) -> int:
+        signal.raise_signal(signal.SIGINT)
+        await asyncio.sleep(10)  # cancelled by asyncio.run's Ctrl+C handler
+        return 0
+
+    monkeypatch.setattr(cli, "_chat", replying)
+
+    assert cli.main(["chat"]) == 0
+    assert capsys.readouterr().out == "\n"
 
 
 def test_cli_runs_as_a_module() -> None:
