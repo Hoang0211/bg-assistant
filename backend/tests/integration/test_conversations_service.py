@@ -1,52 +1,99 @@
 import logging
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 from langchain_core.messages import HumanMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.chat.graph import ChatGraph
+from app.chat.history import HistoryMessage
 from app.chat.nodes.router import RouteChoice
-from app.chat.prompts import WEB_OPTIONS, WEB_QUESTION
+from app.chat.prompts import RUN_FAILED_ERROR, TOO_LONG_ERROR, WEB_OPTIONS, WEB_QUESTION
 from app.chat.state import ChatState
-from app.chat.streaming import ClarificationEvent, DoneEvent
+from app.chat.streaming import ClarificationEvent, DoneEvent, ErrorEvent, RouteEvent
 from app.config import get_settings
 from app.db.models import Conversation
-from app.llm.base import ChatReply, ToolCall, Usage
-from app.llm.fake import FakeLLMProvider
+from app.llm.base import ChatReply, ContextTooLongError, ToolCall, Usage
+from app.llm.fake import FakeLLMProvider, Reply
 from app.services.conversations import (
     ConversationNotFoundError,
+    InvalidScopeError,
+    SavedChat,
     create_conversation,
+    delete_conversation,
     get_conversation,
-    stream_conversation,
+    list_conversations,
+    rename_conversation,
+    saved_chat,
+    send_message,
+    set_scope,
     thread_config,
     waiting_question,
 )
-from tests.helpers import chat_context, postgres_graph
+from tests.helpers import add_game, chat_context, postgres_graph
 
 SETTINGS = get_settings()
 LONG_AGO = datetime(2026, 1, 1, tzinfo=UTC)
 HI: ChatState = {"messages": [HumanMessage("Hi!")]}
 ROBBER: ChatState = {"messages": [HumanMessage("Can the robber go on the desert?")]}
+# The agent says the rulebook doesn't cover it, and offers a web search in the same reply.
+OFFER = ChatReply(
+    "Not covered.",
+    True,
+    Usage(0, 0, 0, 0),
+    [ToolCall("call_1", "offer_web_search", {"query": "catan robber desert"})],
+)
+WEB = ClarificationEvent(question=WEB_QUESTION, options=WEB_OPTIONS, multiple=False)
+
+
+async def _add_conversation(
+    db_session: AsyncSession, title: str = "Hi!", updated_at: datetime = LONG_AGO
+) -> Conversation:
+    conversation = Conversation(title=title, updated_at=updated_at)
+    db_session.add(conversation)
+    await db_session.flush()
+    return conversation
 
 
 async def _add_used(db_session: AsyncSession, graph: ChatGraph, count: int) -> list[Conversation]:
     """`count` conversations with saved state, used in the reverse order they were made in, so
     the least recently used is the last one: the newest id, not the oldest."""
     conversations = [
-        Conversation(title=f"Chat {index}", updated_at=LONG_AGO - timedelta(minutes=index))
+        await _add_conversation(db_session, f"Chat {index}", LONG_AGO - timedelta(minutes=index))
         for index in range(count)
     ]
-    db_session.add_all(conversations)
-    await db_session.flush()
     for conversation in conversations:
         await graph.aupdate_state(
             thread_config(conversation.id), {"messages": [HumanMessage(conversation.title)]}
         )
     return conversations
+
+
+async def _ask_web_question(
+    graph: ChatGraph,
+    thread_id: int,
+    sessionmaker: async_sessionmaker[AsyncSession] | None = None,
+) -> None:
+    """Run the robber question until it stops on the web search offer; a conversation about a
+    game needs the sessionmaker, for the agent to look the game up."""
+    llm = FakeLLMProvider([RouteChoice(route="rules_question"), OFFER])
+    await graph.ainvoke(ROBBER, thread_config(thread_id), context=chat_context(llm, sessionmaker))
+
+
+async def _sent(
+    db_session: AsyncSession,
+    graph: ChatGraph,
+    conversation: Conversation,
+    text: str,
+    *replies: Reply,
+) -> list[Any]:
+    """Every event of the run the text starts, with the fake LLM giving the replies."""
+    context = chat_context(FakeLLMProvider(replies))
+    return [event async for event in send_message(db_session, graph, conversation, text, context)]
 
 
 async def _saved(graph: ChatGraph, config: RunnableConfig) -> bool:
@@ -59,10 +106,17 @@ def _checkpointer(graph: ChatGraph) -> BaseCheckpointSaver[str]:
     return checkpointer
 
 
+async def test_list_conversations_returns_them_most_recently_used_first(
+    db_session: AsyncSession,
+) -> None:
+    old = await _add_conversation(db_session, "Old", LONG_AGO)
+    new = await _add_conversation(db_session, "New", LONG_AGO + timedelta(days=1))
+
+    assert list(await list_conversations(db_session)) == [new, old]
+
+
 async def test_get_conversation_returns_it(db_session: AsyncSession) -> None:
-    conversation = Conversation(title="Hi!")
-    db_session.add(conversation)
-    await db_session.flush()
+    conversation = await _add_conversation(db_session)
 
     assert await get_conversation(db_session, conversation.id) is conversation
 
@@ -75,22 +129,13 @@ async def test_get_conversation_raises_for_a_missing_one(db_session: AsyncSessio
 async def test_waiting_question_returns_the_question_the_last_run_stopped_on(
     database_url: str,
 ) -> None:
-    offer = ChatReply(
-        "Not covered.",
-        True,
-        Usage(0, 0, 0, 0),
-        [ToolCall("call_1", "offer_web_search", {"query": "catan robber desert"})],
-    )
-    llm = FakeLLMProvider([RouteChoice(route="rules_question"), offer])
     async with postgres_graph(database_url) as graph:
         # An id no conversation has, and no other test uses: saved state isn't rolled back.
-        await graph.ainvoke(ROBBER, thread_config(-1), context=chat_context(llm))
+        await _ask_web_question(graph, -1)
 
         question = await waiting_question(graph, -1)
 
-    assert question == ClarificationEvent(
-        question=WEB_QUESTION, options=WEB_OPTIONS, multiple=False
-    )
+    assert question == WEB
 
 
 async def test_waiting_question_returns_none_when_the_last_run_asked_nothing(
@@ -101,6 +146,41 @@ async def test_waiting_question_returns_none_when_the_last_run_asked_nothing(
         await graph.ainvoke(HI, thread_config(-2), context=chat_context(llm))
 
         assert await waiting_question(graph, -2) is None
+
+
+async def test_saved_chat_returns_the_messages_the_waiting_question_and_the_game(
+    db_session: AsyncSession,
+    sessionmaker: async_sessionmaker[AsyncSession],
+    database_url: str,
+) -> None:
+    catan = await add_game(db_session, "Catan")
+    seafarers = await add_game(db_session, "Seafarers", base=catan)
+
+    async with postgres_graph(database_url) as graph:
+        scope = {"game_id": catan.id, "expansion_ids": [seafarers.id]}
+        await graph.aupdate_state(thread_config(-3), scope)
+        await _ask_web_question(graph, -3, sessionmaker)
+
+        saved = await saved_chat(graph, -3)
+
+    assert saved == SavedChat(
+        messages=[
+            HistoryMessage(role="user", text="Can the robber go on the desert?"),
+            HistoryMessage(role="assistant", text="Not covered."),
+        ],
+        question=WEB,
+        game_id=catan.id,
+        expansion_ids=[seafarers.id],
+    )
+
+
+async def test_saved_chat_has_nothing_for_a_conversation_with_no_message(
+    database_url: str,
+) -> None:
+    async with postgres_graph(database_url) as graph:
+        saved = await saved_chat(graph, -4)
+
+    assert saved == SavedChat(messages=[], question=None, game_id=None, expansion_ids=[])
 
 
 async def test_create_conversation_saves_it_titled_from_its_first_message(
@@ -114,6 +194,32 @@ async def test_create_conversation_saves_it_titled_from_its_first_message(
     saved = await db_session.scalar(select(Conversation).where(Conversation.id == conversation.id))
     assert saved is not None
     assert saved.title == "How do I set up Catan?"
+
+
+async def test_create_conversation_starts_it_about_the_game_given(
+    db_session: AsyncSession, database_url: str
+) -> None:
+    catan = await add_game(db_session, "Catan")
+    seafarers = await add_game(db_session, "Seafarers", base=catan)
+
+    async with postgres_graph(database_url) as graph:
+        conversation = await create_conversation(
+            db_session, graph, SETTINGS, "Hi!", catan.id, [seafarers.id]
+        )
+
+        saved = await saved_chat(graph, conversation.id)
+
+    assert (saved.game_id, saved.expansion_ids) == (catan.id, [seafarers.id])
+
+
+async def test_create_conversation_raises_for_a_game_it_cannot_be_about_and_creates_nothing(
+    db_session: AsyncSession, database_url: str
+) -> None:
+    async with postgres_graph(database_url) as graph:
+        with pytest.raises(InvalidScopeError):
+            await create_conversation(db_session, graph, SETTINGS, "Hi!", 0)
+
+    assert list(await db_session.scalars(select(Conversation))) == []
 
 
 async def test_create_conversation_deletes_the_least_recently_used_past_the_cap_with_its_state(
@@ -184,25 +290,132 @@ async def test_create_conversation_still_creates_it_when_deleting_saved_state_fa
     assert f"could not delete the saved state of thread {least_used.id}" in caplog.text
 
 
-async def test_stream_conversation_marks_it_used_and_keeps_only_its_latest_checkpoint(
+async def test_rename_conversation_changes_its_title_but_not_when_it_was_used(
+    db_session: AsyncSession,
+) -> None:
+    conversation = await _add_conversation(db_session)
+
+    renamed = await rename_conversation(db_session, conversation, "Catan setup")
+
+    saved = await db_session.scalar(select(Conversation).where(Conversation.id == conversation.id))
+    assert saved is renamed
+    assert (renamed.title, renamed.updated_at) == ("Catan setup", LONG_AGO)
+
+
+async def test_delete_conversation_deletes_its_row_then_its_saved_state(
     db_session: AsyncSession, database_url: str
 ) -> None:
-    conversation = Conversation(title="Hi!", updated_at=LONG_AGO)
-    db_session.add(conversation)
-    await db_session.flush()
-    llm = FakeLLMProvider([RouteChoice(route="other"), "Hello!"])
+    async with postgres_graph(database_url) as graph:
+        [conversation] = await _add_used(db_session, graph, 1)
+
+        await delete_conversation(db_session, graph, conversation)
+
+        assert not await _saved(graph, thread_config(conversation.id))
+    assert list(await db_session.scalars(select(Conversation))) == []
+
+
+async def test_set_scope_saves_the_game_and_its_expansions(
+    db_session: AsyncSession, database_url: str
+) -> None:
+    catan = await add_game(db_session, "Catan")
+    seafarers = await add_game(db_session, "Seafarers", base=catan)
+    conversation = await _add_conversation(db_session)
 
     async with postgres_graph(database_url) as graph:
-        events = [
-            event
-            async for event in stream_conversation(
-                db_session,
-                graph,
-                conversation,
-                {"messages": [HumanMessage("Hi!")]},
-                chat_context(llm),
-            )
-        ]
+        await set_scope(db_session, graph, conversation, catan.id, [seafarers.id])
+
+        saved = await saved_chat(graph, conversation.id)
+
+    assert (saved.game_id, saved.expansion_ids) == (catan.id, [seafarers.id])
+
+
+async def test_set_scope_without_a_game_clears_it(
+    db_session: AsyncSession, database_url: str
+) -> None:
+    catan = await add_game(db_session, "Catan")
+    conversation = await _add_conversation(db_session)
+
+    async with postgres_graph(database_url) as graph:
+        await set_scope(db_session, graph, conversation, catan.id, [])
+        await set_scope(db_session, graph, conversation, None, [])
+
+        saved = await saved_chat(graph, conversation.id)
+
+    assert (saved.game_id, saved.expansion_ids) == (None, [])
+
+
+async def test_set_scope_accepts_an_expansion_whose_base_game_is_not_in_the_library(
+    db_session: AsyncSession, database_url: str
+) -> None:
+    expansion = await add_game(db_session, "Seafarers")
+    expansion.is_expansion = True
+    conversation = await _add_conversation(db_session)
+
+    async with postgres_graph(database_url) as graph:
+        await set_scope(db_session, graph, conversation, expansion.id, [])
+
+        saved = await saved_chat(graph, conversation.id)
+
+    assert saved.game_id == expansion.id
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["no such game", "an expansion as the game", "another game's expansion", "no game"],
+)
+async def test_set_scope_raises_for_games_the_rules_agent_cannot_search_together(
+    case: str, db_session: AsyncSession, database_url: str
+) -> None:
+    catan = await add_game(db_session, "Catan")
+    seafarers = await add_game(db_session, "Seafarers", base=catan)
+    azul = await add_game(db_session, "Azul")
+    scope, message = {
+        "no such game": ((0, []), "game 0 does not exist"),
+        "an expansion as the game": (
+            (seafarers.id, []),
+            f"Seafarers is an expansion of game {catan.id}: choose that game, with Seafarers as "
+            "an expansion",
+        ),
+        "another game's expansion": (
+            (azul.id, [seafarers.id]),
+            f"games {seafarers.id} aren't expansions of Azul",
+        ),
+        "no game": ((None, [seafarers.id]), "expansions need the game they belong to"),
+    }[case]
+    conversation = await _add_conversation(db_session)
+
+    async with postgres_graph(database_url) as graph:
+        with pytest.raises(InvalidScopeError) as raised:
+            await set_scope(db_session, graph, conversation, *scope)
+
+        assert not await _saved(graph, thread_config(conversation.id))
+    assert str(raised.value) == message
+
+
+async def test_set_scope_raises_while_a_question_waits(
+    db_session: AsyncSession, database_url: str
+) -> None:
+    catan = await add_game(db_session, "Catan")
+    conversation = await _add_conversation(db_session)
+
+    async with postgres_graph(database_url) as graph:
+        await _ask_web_question(graph, conversation.id)
+
+        with pytest.raises(InvalidScopeError, match="answer it before changing the game"):
+            await set_scope(db_session, graph, conversation, catan.id, [])
+
+        assert await waiting_question(graph, conversation.id) == WEB
+
+
+async def test_send_message_marks_it_used_and_keeps_only_its_latest_checkpoint(
+    db_session: AsyncSession, database_url: str
+) -> None:
+    conversation = await _add_conversation(db_session)
+
+    async with postgres_graph(database_url) as graph:
+        events = await _sent(
+            db_session, graph, conversation, "Hi!", RouteChoice(route="other"), "Hello!"
+        )
         config = thread_config(conversation.id)
         checkpoints = [saved async for saved in _checkpointer(graph).alist(config)]
         state = await graph.aget_state(config)
@@ -211,3 +424,51 @@ async def test_stream_conversation_marks_it_used_and_keeps_only_its_latest_check
     assert conversation.updated_at > LONG_AGO
     assert len(checkpoints) == 1
     assert [message.text for message in state.values["messages"]] == ["Hi!", "Hello!"]
+
+
+async def test_send_message_answers_the_question_the_conversation_waits_on(
+    db_session: AsyncSession, database_url: str
+) -> None:
+    conversation = await _add_conversation(db_session)
+
+    async with postgres_graph(database_url) as graph:
+        await _ask_web_question(graph, conversation.id)
+
+        await _sent(
+            db_session, graph, conversation, "No thanks", RouteChoice(route="other"), "Sure."
+        )
+
+        state = await graph.aget_state(thread_config(conversation.id))
+
+    # The answer is the offer's result, not a new message.
+    assert [type(message).__name__ for message in state.values["messages"][-2:]] == [
+        "ToolMessage",
+        "AIMessage",
+    ]
+    assert [message.text for message in state.values["messages"][-2:]] == ["No thanks", "Sure."]
+
+
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (ContextTooLongError("too long"), TOO_LONG_ERROR),
+        (RuntimeError("the network went away"), RUN_FAILED_ERROR),
+    ],
+)
+async def test_send_message_ends_with_an_error_event_when_the_run_fails(
+    error: Exception,
+    message: str,
+    db_session: AsyncSession,
+    database_url: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    conversation = await _add_conversation(db_session)
+
+    async with postgres_graph(database_url) as graph:
+        with caplog.at_level(logging.WARNING):
+            events = await _sent(
+                db_session, graph, conversation, "Hi!", RouteChoice(route="other"), error
+            )
+
+    assert events == [RouteEvent(route="other"), ErrorEvent(message=message)]
+    assert f"conversation {conversation.id}" in caplog.text

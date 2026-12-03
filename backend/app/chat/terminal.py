@@ -10,16 +10,15 @@ import string
 from collections.abc import AsyncIterator, Callable, Generator
 from contextlib import contextmanager
 
-from langchain_core.messages import HumanMessage
-from langgraph.types import Command
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.chat.graph import ChatGraph
-from app.chat.state import ChatContext, ChatState, Citation
+from app.chat.state import ChatContext, Citation
 from app.chat.streaming import (
     ChatEvent,
     CitationsEvent,
     ClarificationEvent,
+    ErrorEvent,
     RecommendationsEvent,
     RouteEvent,
     TokenEvent,
@@ -30,7 +29,7 @@ from app.db.models import Conversation
 from app.services.conversations import (
     create_conversation,
     get_conversation,
-    stream_conversation,
+    send_message,
     waiting_question,
 )
 
@@ -92,6 +91,8 @@ def event_line(event: ChatEvent) -> str | None:
         case WebSourcesEvent():
             pages = "".join(f"\n  {page['title']}: {page['url']}" for page in event.pages)
             return f"[sources:{pages}]"
+        case ErrorEvent():
+            return f"[error: {event.message}]"
         case _:
             return None
 
@@ -158,12 +159,8 @@ async def chat(
         if conversation is None:
             conversation = await create_conversation(session, graph, context.settings, typed)
             print(f"[conversation {conversation.id}]")
-        run: ChatState | Command[str]
-        if question is not None:
-            run = Command(resume=answer_text(typed, question))
-        else:
-            run = {"messages": [HumanMessage(typed)]}
-        question = await _print_run(stream_conversation(session, graph, conversation, run, context))
+        text = typed if question is None else answer_text(typed, question)
+        question = await _print_run(send_message(session, graph, conversation, text, context))
 
     if conversation is not None:
         print(f"To continue this chat: just chat --conversation {conversation.id}")

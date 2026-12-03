@@ -126,7 +126,11 @@ async def query_games(state: ChatState, runtime: Runtime[ChatContext]) -> ChatUp
 
 
 async def write_recommendation(state: ChatState, runtime: Runtime[ChatContext]) -> ChatUpdate:
-    """The answer, explaining each game found from its details only, so it never invents one."""
+    """The answer, explaining each game found from its details only, so it never invents one.
+
+    The games' cards go with the message, like a web answer's pages, so the chat shows them
+    again when it's opened later; the state keeps only the latest recommendation's.
+    """
     settings = runtime.context.settings
     result = state.get("recommendations")
     assert result is not None  # query_games runs first
@@ -141,4 +145,5 @@ async def write_recommendation(state: ChatState, runtime: Runtime[ChatContext]) 
         RECOMMEND_INSTRUCTIONS,
         [*state["messages"], found],
     )
+    message.response_metadata["recommendations"] = result
     return {"messages": [message]}

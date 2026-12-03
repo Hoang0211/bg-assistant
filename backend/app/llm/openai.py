@@ -5,7 +5,7 @@ import json
 from collections.abc import Sequence
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
-from openai import AsyncOpenAI, omit, pydantic_responses_function_tool
+from openai import AsyncOpenAI, BadRequestError, omit, pydantic_responses_function_tool
 from openai.types.responses import (
     Response,
     ResponseInputContentParam,
@@ -18,6 +18,7 @@ from pydantic import BaseModel, ValidationError
 from app.llm.base import (
     ChatReply,
     Completion,
+    ContextTooLongError,
     ImagePart,
     Part,
     ReasoningEffort,
@@ -197,21 +198,26 @@ class OpenAIProvider:
         web_search: bool = False,
     ) -> ChatReply:
         tool_params = _tool_params(tools, web_search)
-        async with self._client.responses.stream(
-            model=model,
-            instructions=instructions,
-            input=_message_items(messages),
-            tools=tool_params,
-            # One tool call per reply, so the chat graph takes one step at a time; the setting
-            # is only sent with tools.
-            parallel_tool_calls=False if tool_params else omit,
-            reasoning={"effort": reasoning_effort},
-            max_output_tokens=max_output_tokens,
-        ) as stream:
-            async for event in stream:
-                if event.type == "response.output_text.delta":
-                    on_text(event.delta)
-            response = await stream.get_final_response()
+        try:
+            async with self._client.responses.stream(
+                model=model,
+                instructions=instructions,
+                input=_message_items(messages),
+                tools=tool_params,
+                # One tool call per reply, so the chat graph takes one step at a time; the
+                # setting is only sent with tools.
+                parallel_tool_calls=False if tool_params else omit,
+                reasoning={"effort": reasoning_effort},
+                max_output_tokens=max_output_tokens,
+            ) as stream:
+                async for event in stream:
+                    if event.type == "response.output_text.delta":
+                        on_text(event.delta)
+                response = await stream.get_final_response()
+        except BadRequestError as error:
+            if error.code == "context_length_exceeded":
+                raise ContextTooLongError(str(error)) from error
+            raise
         return ChatReply(
             text=response.output_text,
             complete=response.status == "completed",

@@ -75,12 +75,22 @@ class ClarificationEvent(BaseModel):
 
 
 class DoneEvent(BaseModel):
-    """The run ended, with an answer or a question; a stream without it was cut off."""
+    """The run ended, with an answer or a question; a stream that ends with neither this nor an
+    error was cut off."""
 
     type: Literal["done"] = "done"
 
 
-ChatEvent = Annotated[
+class ErrorEvent(BaseModel):
+    """The run failed and the stream ends; the message says what the user can do."""
+
+    type: Literal["error"] = "error"
+    message: str
+
+
+# A named alias, so the API's schema publishes the union itself and the frontend gets one
+# ChatEvent type to narrow by `type`.
+type ChatEvent = Annotated[
     RouteEvent
     | TokenEvent
     | ToolCallEvent
@@ -88,7 +98,8 @@ ChatEvent = Annotated[
     | RecommendationsEvent
     | WebSourcesEvent
     | ClarificationEvent
-    | DoneEvent,
+    | DoneEvent
+    | ErrorEvent,
     Field(discriminator="type"),
 ]
 

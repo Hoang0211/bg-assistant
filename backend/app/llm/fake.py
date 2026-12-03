@@ -19,8 +19,9 @@ from app.llm.base import (
     Usage,
 )
 
-# A scripted reply: a finished reply's text or object, or a whole reply as it is.
-Reply = str | Completion | BaseModel | StructuredCompletion[Any] | ChatReply
+# A scripted reply: a finished reply's text or object, a whole reply as it is, or an error the
+# call raises.
+Reply = str | Completion | BaseModel | StructuredCompletion[Any] | ChatReply | Exception
 
 
 @dataclass(frozen=True)
@@ -53,8 +54,9 @@ class FakeLLMProvider:
 
     `complete` takes text or a Completion; `complete_structured` takes an object of the schema
     asked for, or a StructuredCompletion; `chat` takes text or a ChatReply, and streams its text
-    a word at a time. Each is returned as a finished reply, or as it is. `calls` records the
-    complete and complete_structured calls, and `chat_calls` the chat calls.
+    a word at a time. Each is returned as a finished reply, or as it is; a scripted error is
+    raised instead. `calls` records the complete and complete_structured calls, and `chat_calls`
+    the chat calls.
     """
 
     def __init__(self, replies: Sequence[Reply]) -> None:
@@ -66,7 +68,10 @@ class FakeLLMProvider:
     def _next(self) -> Reply:
         if not self._replies:
             raise RuntimeError("FakeLLMProvider has no scripted reply left for this call")
-        return self._replies.pop(0)
+        reply = self._replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
 
     async def complete(
         self,

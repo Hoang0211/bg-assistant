@@ -2,6 +2,7 @@ from collections.abc import AsyncIterator
 from types import SimpleNamespace
 from typing import Any, cast
 
+import httpx2
 import pytest
 from langchain_core.messages import (
     AIMessage,
@@ -11,13 +12,14 @@ from langchain_core.messages import (
     SystemMessage,
     ToolMessage,
 )
-from openai import AsyncOpenAI, omit
+from openai import AsyncOpenAI, BadRequestError, omit
 from pydantic import BaseModel, SecretStr, ValidationError
 
 from app.config import Settings
 from app.llm.base import (
     ChatReply,
     Completion,
+    ContextTooLongError,
     ImagePart,
     Part,
     StructuredCompletion,
@@ -66,8 +68,8 @@ class _StubStream:
 class _StubResponses:
     """Stands in for the OpenAI client's responses: records each request, returns one response.
 
-    With `error`, a structured request raises it instead, as the SDK does for a reply cut off
-    mid-object. A streamed request yields the `events` first.
+    With `error`, a structured or streamed request raises it instead, as the SDK does for a reply
+    cut off mid-object or a request the API rejects. A streamed request yields the `events` first.
     """
 
     def __init__(
@@ -93,6 +95,8 @@ class _StubResponses:
 
     def stream(self, **request: Any) -> _StubStream:
         self.requests.append(request)
+        if self.error is not None:
+            raise self.error
         return _StubStream(self.events, self.response)
 
 
@@ -131,6 +135,14 @@ def _citation(url: str) -> SimpleNamespace:
 
 def _ignore(text: str) -> None:
     """A text handler for calls whose streamed text the test doesn't check."""
+
+
+def _bad_request(code: str) -> BadRequestError:
+    """The SDK's error for a request the API rejects with a 400 and this error code."""
+    request = httpx2.Request("POST", "https://api.openai.com/v1/responses")
+    return BadRequestError(
+        "rejected", response=httpx2.Response(400, request=request), body={"code": code}
+    )
 
 
 def test_create_llm_provider_returns_the_fake_one_when_set() -> None:
@@ -187,6 +199,13 @@ async def test_fake_llm_provider_returns_a_scripted_completion_as_it_is() -> Non
 async def test_fake_llm_provider_raises_when_no_reply_is_left() -> None:
     with pytest.raises(RuntimeError, match="no scripted reply"):
         await FakeLLMProvider([]).complete("model", "", [], 100, "low")
+
+
+async def test_fake_llm_provider_raises_a_scripted_error() -> None:
+    llm = FakeLLMProvider([ContextTooLongError("too long")])
+
+    with pytest.raises(ContextTooLongError):
+        await llm.chat("model", "", [], [], 100, "low", _ignore)
 
 
 async def test_fake_llm_provider_refuses_an_object_as_a_text_reply() -> None:
@@ -502,6 +521,24 @@ async def test_openai_provider_chat_returns_the_text_tool_calls_sources_and_usag
             WebSource("Page at https://b.example", "https://b.example"),
         ],
     )
+
+
+async def test_openai_provider_chat_raises_context_too_long_past_the_models_window() -> None:
+    too_long = _bad_request("context_length_exceeded")
+    provider, _ = _openai_provider(_response("", "completed"), too_long)
+
+    with pytest.raises(ContextTooLongError):
+        await provider.chat("gpt-test", "", [], [], 1500, "low", _ignore)
+
+
+async def test_openai_provider_chat_raises_any_other_rejection_as_it_is() -> None:
+    rejected = _bad_request("invalid_value")
+    provider, _ = _openai_provider(_response("", "completed"), rejected)
+
+    with pytest.raises(BadRequestError) as raised:
+        await provider.chat("gpt-test", "", [], [], 1500, "low", _ignore)
+
+    assert raised.value is rejected
 
 
 async def test_openai_provider_aclose_closes_its_client() -> None:

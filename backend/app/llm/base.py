@@ -86,6 +86,11 @@ class ChatReply:
 TextHandler = Callable[[str], None]
 
 
+class ContextTooLongError(Exception):
+    """The conversation no longer fits in the model's context window, so every reply to it fails;
+    the history is never trimmed, so only a new conversation helps."""
+
+
 class LLMProvider(Protocol):
     async def complete(
         self,

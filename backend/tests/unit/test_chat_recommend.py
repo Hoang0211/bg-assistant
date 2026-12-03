@@ -45,7 +45,7 @@ def test_after_filters_searches_when_the_player_count_is_known_or_was_just_asked
     assert after_filters(state) == next_node
 
 
-async def test_write_recommendation_explains_the_games_found_with_the_chat_model() -> None:
+async def test_write_recommendation_explains_the_games_found_and_keeps_their_cards() -> None:
     settings = get_settings()
     found = RecommendationResult(games=[], total=0, relaxed=[])
     llm = FakeLLMProvider(["No game fits; try a longer play time."])
@@ -54,7 +54,14 @@ async def test_write_recommendation_explains_the_games_found_with_the_chat_model
         {"messages": [REQUEST], "recommendations": found}, chat_runtime(llm)
     )
 
-    assert update == {"messages": [AIMessage("No game fits; try a longer play time.")]}
+    assert update == {
+        "messages": [
+            AIMessage(
+                "No game fits; try a longer play time.",
+                response_metadata={"recommendations": found},
+            )
+        ]
+    }
     assert llm.chat_calls == [
         ChatCall(
             settings.chat_model,

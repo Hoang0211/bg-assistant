@@ -12,6 +12,7 @@ from app.chat.streaming import (
     CitationsEvent,
     ClarificationEvent,
     DoneEvent,
+    ErrorEvent,
     RouteEvent,
     TokenEvent,
     ToolCallEvent,
@@ -90,6 +91,7 @@ def test_chat_event_reads_each_event_back_by_its_type() -> None:
         CitationsEvent.model_validate({"citations": [citation]}),
         TokenEvent(text="Yes."),
         DoneEvent(),
+        ErrorEvent(message="Try again."),
     ]
     adapter = TypeAdapter(list[ChatEvent])
 

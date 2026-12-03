@@ -8,10 +8,11 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
-from app.api import games, health, rulebooks
+from app.api import chat, games, health, rulebooks
 from app.api.error_handlers import register_error_handlers
 from app.chat.checkpointer import create_checkpoint_pool
 from app.chat.graph import build_graph
+from app.chat.state import ChatContext
 from app.config import get_settings
 from app.db.session import create_db_engine, create_sessionmaker
 from app.ingestion.embedder import BgeEmbedder, LazyEmbedder
@@ -40,6 +41,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
     # One embedder for ingestion and the chat's searches, loaded on its first use.
     app.state.embedder = LazyEmbedder(partial(BgeEmbedder, settings.embedding_model))
+    # Made by the first chat request, with its LLM provider.
+    app.state.chat_context = None
     parser = LlmParser(settings)
     worker = IngestionWorker(
         app.state.sessionmaker, settings.upload_dir, parser, app.state.embedder
@@ -61,6 +64,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         with suppress(asyncio.CancelledError):
             await worker_task
     await parser.aclose()
+    chat_context: ChatContext | None = app.state.chat_context
+    if chat_context is not None:
+        await chat_context.llm.aclose()
     await app.state.checkpoint_pool.close()
     await app.state.engine.dispose()
 
@@ -77,5 +83,6 @@ app.add_middleware(
 app.include_router(health.router, prefix="/api")
 app.include_router(games.router, prefix="/api")
 app.include_router(rulebooks.router, prefix="/api")
+app.include_router(chat.router, prefix="/api")
 
 register_error_handlers(app)

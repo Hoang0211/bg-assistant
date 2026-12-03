@@ -96,6 +96,11 @@ PLAYERS_OPTIONS = ["2", "3", "4", "5", "6 or more", "It doesn't matter"]
 # Sent when the model's reply has no text, such as a refusal, so the user always gets an answer.
 FALLBACK_REPLY = "Sorry, I couldn't write a reply to that. Please try again."
 
+# The error events' messages: a conversation too long for the model fails on every message, since
+# the history is never trimmed; any other failure may pass.
+TOO_LONG_ERROR = "This chat is too long to continue. Start a new chat."
+RUN_FAILED_ERROR = "Something went wrong. Try again."
+
 # Added to the rules agent's last call for a message, which can't look anything up.
 LAST_ROUND_NOTE = (
     "You've used all your lookups for this message. Answer from the excerpts you have, and say "

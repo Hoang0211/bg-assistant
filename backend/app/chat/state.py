@@ -72,8 +72,9 @@ class _Written(TypedDict, total=False):
     filters: dict[str, Any]  # the latest recommendation request, a RecommendationFilter's fields
     recommendations: RecommendationResult  # the latest recommendation's games
     # The game the rules questions are about and its expansions in play: saved by the rules
-    # agent's last successful search, or set by the user, so follow-ups don't ask again.
-    game_id: int
+    # agent's last successful search, or set by the user, so follow-ups don't ask again. The
+    # user's None clears it.
+    game_id: int | None
     expansion_ids: list[int]
 
 
