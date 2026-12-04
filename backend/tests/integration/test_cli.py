@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app import cli
+from app.chat.nodes.router import RouteChoice
 from app.cli import _eval_settings, _parser, reindex
 from app.config import Settings
 from app.db.models import Chunk, Game, Rulebook, RulebookStatus
@@ -145,6 +146,14 @@ def test_parser_reads_the_eval_answers_command() -> None:
     assert _parser().parse_args(["eval-answers"]).command == "eval-answers"
 
 
+def test_parser_reads_the_eval_routing_command() -> None:
+    assert _parser().parse_args(["eval-routing"]).command == "eval-routing"
+
+
+def test_parser_reads_the_eval_chat_command() -> None:
+    assert _parser().parse_args(["eval-chat"]).command == "eval-chat"
+
+
 def test_parser_reads_the_chat_command_and_its_conversation_option() -> None:
     assert _parser().parse_args(["chat", "--conversation", "3"]).conversation == 3
     assert _parser().parse_args(["chat"]).conversation is None
@@ -185,6 +194,52 @@ async def test_reindex_command_closes_the_parsers_provider(
     # Game 0 doesn't exist, so nothing in the shared test database is ingested.
     await cli._reindex(settings, game_id=0, reparse=False)
 
+    assert llm.closed
+
+
+async def test_eval_routing_command_writes_the_report_and_closes_the_llm_provider(
+    database_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "routing_messages.json").write_text(
+        '{"messages": [{"id": "other-1", "message": "Hi!", "route": "other"}]}', encoding="utf-8"
+    )
+    llm = FakeLLMProvider([RouteChoice(route="other")])
+    monkeypatch.setattr(cli, "create_llm_provider", lambda settings: llm)
+
+    code = await cli._eval_routing(Settings(database_url=database_url, eval_dir=tmp_path))
+
+    [report] = (tmp_path / "reports").glob("*-routing.md")
+    assert code == 0
+    assert "- Right: 1 of 1 (100%).\n" in report.read_text(encoding="utf-8")
+    assert llm.closed
+
+
+async def test_eval_chat_command_writes_the_report_and_the_answers_and_closes_the_llm_provider(
+    database_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_dir = tmp_path / "eval"
+    eval_dir.mkdir()
+    (eval_dir / "library.json").write_text('{"games": []}', encoding="utf-8")
+    (eval_dir / "golden_questions.json").write_text('{"questions": []}', encoding="utf-8")
+    (eval_dir / "chat_scenarios.json").write_text(
+        '{"scenarios": [{"id": "hi", "message": "Hi!", "expect": "answer"}]}', encoding="utf-8"
+    )
+    llm = FakeLLMProvider([RouteChoice(route="other"), "Hello there!"])
+    monkeypatch.setattr(cli, "create_llm_provider", lambda settings: llm)
+    monkeypatch.setattr(cli, "BgeEmbedder", lambda model: FakeEmbedder())
+    settings = Settings(
+        database_url=database_url, eval_dir=eval_dir, eval_answers_dir=tmp_path / "answers"
+    )
+
+    code = await cli._eval_chat(settings)
+
+    [report] = (eval_dir / "reports").glob("*-chat.md")
+    [details] = (tmp_path / "answers").glob("*-chat.md")
+    assert code == 0
+    text = report.read_text(encoding="utf-8")
+    assert "| all | 0 | 0 | 0 | 0 | 0 | 0 |\n" in text  # the scenario isn't a golden question
+    assert "| hi | answer | answer | ✓ | – |\n" in text
+    assert "Hello there!" in details.read_text(encoding="utf-8")
     assert llm.closed
 
 

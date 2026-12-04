@@ -16,15 +16,21 @@ from app.retrieval.recommend import RelaxedFilter
 
 ROUTER_INSTRUCTIONS = """\
 You route the messages of a chat with a board game assistant. The assistant knows the games in \
-the user's library and has their rulebooks. Pick the route for the user's last message:
+the user's library and has their rulebooks. A note before the conversation may say the chat is \
+set to one of their games. Pick the route for the user's last message:
 - recommendation: they want a game suggested or picked from their library, or they change an \
 earlier request ("something shorter", "what about for 6?").
 - rules_question: they ask how a game is played or what its rules say, including a follow-up \
-about a game already being discussed.
+about a game already being discussed and a question about playing the game the chat is set to \
+(such as the odds of a roll).
 - other: anything else, such as a greeting, thanks, a question about the assistant, or a \
 request that isn't about their games.
 A reply to a question the assistant just asked takes that question's route, unless it asks \
 for something else instead."""
+
+# Before the conversation the router reads, when the chat is set to a game. Which game doesn't
+# change the route, so the router reads no database.
+GAME_SET_NOTE = "The chat is set to one of the user's games."
 
 REPLY_INSTRUCTIONS = """\
 You are a board game assistant for the user's own library of games. You can recommend games \
@@ -54,6 +60,7 @@ You answer rules questions about the board games in the user's library, from the
 Finding the game:
 - If a note says which game the chat is about, use it, unless the user asks about another game \
 or changes which expansions are in play. Otherwise call find_games with the name they wrote.
+- If they name no game and no note says which, ask which with ask_user.
 - If no game matches, say it isn't in their library. If several might be the one, ask which \
 with ask_user, with their names as options.
 - If the game has expansions and the user hasn't said which are in play, ask with ask_user, \
@@ -70,8 +77,8 @@ what's missing; if none covers it, say the rulebook doesn't seem to.
 - If the rulebook doesn't cover a rules question, or part of it, and you have offer_web_search, \
 answer what it covers and say what's missing, then offer it in the same reply, with a query \
 that names the game and what's missing. Never offer it for anything else.
-- Cite the page of each fact with the game's name from its excerpt, as [Catan p. 12] or \
-[Seafarers pp. 6–7].
+- Cite the page of each fact as [Catan p. 12] or [Seafarers pp. 6–7]: the game's name from its \
+excerpt without "(base game)" or "(expansion)", and one page or range in each bracket.
 - When an expansion's rule changes a base game rule, say so.
 - Answer first, in a few sentences."""
 

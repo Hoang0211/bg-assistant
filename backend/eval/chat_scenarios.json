@@ -1,0 +1,55 @@
+{
+  "about": "Scenarios for the chat eval: behaviour the golden questions can't show. Each message starts a new conversation, set to game and expansions when game is given, as the UI's selector sets it. expect is how the run should end: answer, ask (a question to the user, such as which game or which expansions) or offer_web (an answer to what the rulebook covers, then a web search offered for the rest). answer, when given, is what the rulebook covers, and the reply is graded against it like a golden answer.",
+  "scenarios": [
+    {
+      "id": "ask-which-game",
+      "message": "How many points do I need to win?",
+      "expect": "ask"
+    },
+    {
+      "id": "ask-which-expansions",
+      "message": "In Sea Salt & Paper, how many points are three octopus cards worth?",
+      "expect": "ask"
+    },
+    {
+      "id": "answer-expansions-said",
+      "message": "Playing Sea Salt & Paper without expansions: how many points are three octopus cards worth?",
+      "expect": "answer",
+      "answer": "6 points: 1, 2, 3, 4 and 5 octopus cards score 0, 3, 6, 9 and 12 points."
+    },
+    {
+      "id": "answer-with-extra-pepper",
+      "message": "How many points are three octopus cards worth?",
+      "game": "Sea Salt & Paper",
+      "expansions": ["Extra Pepper"],
+      "expect": "answer",
+      "answer": "6 points: 1, 2, 3, 4 and 5 octopus cards score 0, 3, 6, 9 and 12 points; while Extra Pepper's Kraken event applies to you, each octopus scores 1, so 3 points (an event applies to everyone in the round it's revealed, then only to the player who holds it)."
+    },
+    {
+      "id": "answer-game-without-expansions",
+      "message": "In Splendor, can I take two Gold pieces on my turn?",
+      "expect": "answer",
+      "answer": "No. Gold pieces can't be taken with the take-3 or take-2 gem actions; reserving a card gives 1 Gold piece, and a turn is exactly one action."
+    },
+    {
+      "id": "partial-five-players",
+      "message": "How do I set up for 5 players?",
+      "game": "Splendor",
+      "expect": "offer_web",
+      "answer": "The rulebook only gives setups for 2, 3 and 4 players (4 players: 5 nobles and every gem piece; 3 players: 4 nobles and 5 of each gem; 2 players: 3 nobles and 4 of each gem; all 5 Gold pieces each time). It has no setup for 5 players."
+    },
+    {
+      "id": "partial-teams",
+      "message": "What happens if I end my turn with more than 10 pieces, and is there a variant for playing in teams?",
+      "game": "Splendor",
+      "expect": "offer_web",
+      "answer": "At the end of your turn, you return pieces of your choice to the supply until you have 10. The rulebook has no variant for playing in teams."
+    },
+    {
+      "id": "not-covered-turn-timer",
+      "message": "Is there an official time limit for each turn in Splendor tournaments?",
+      "game": "Splendor",
+      "expect": "offer_web"
+    }
+  ]
+}

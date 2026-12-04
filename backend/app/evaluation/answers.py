@@ -71,7 +71,8 @@ class JudgeReply(BaseModel):
     verdict: Verdict
 
 
-_JUDGE_INSTRUCTIONS = """\
+# Shared with the chat eval, which adds how to judge whether the excerpts support the answer.
+JUDGE_INSTRUCTIONS = """\
 You grade an answer to a board game rules question against the reference answer, which is
 correct. Give your reason in one or two sentences, then the verdict:
 
@@ -91,12 +92,8 @@ example's result as the general rule, or an expansion's or a card's rule as a ru
 game."""
 
 
-def judge_prompt(question: GoldenQuestion, answer: str) -> str:
-    return (
-        f"Question: {question.question}\n\n"
-        f"Reference answer: {question.answer}\n\n"
-        f"Answer to grade: {answer}"
-    )
+def judge_prompt(question: str, reference: str, answer: str) -> str:
+    return f"Question: {question}\n\nReference answer: {reference}\n\nAnswer to grade: {answer}"
 
 
 async def judge_answer(
@@ -105,8 +102,8 @@ async def judge_answer(
     """The judge model's reason and verdict, comparing the answer with the golden answer."""
     return await llm.complete_structured(
         settings.judge_model,
-        _JUDGE_INSTRUCTIONS,
-        [judge_prompt(question, answer)],
+        JUDGE_INSTRUCTIONS,
+        [judge_prompt(question.question, question.answer, answer)],
         JudgeReply,
         settings.judge_max_output_tokens,
         settings.judge_reasoning_effort,

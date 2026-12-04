@@ -118,7 +118,7 @@ async def test_answer_question_asks_the_chat_model_with_the_excerpts() -> None:
 
 
 def test_judge_prompt_shows_the_question_the_reference_and_the_answer() -> None:
-    assert judge_prompt(QUESTION, "The robber moves [p. 2].") == (
+    assert judge_prompt(QUESTION.question, QUESTION.answer, "The robber moves [p. 2].") == (
         "Question: What happens on a 7?\n\n"
         "Reference answer: The robber moves.\n\n"
         "Answer to grade: The robber moves [p. 2]."
@@ -135,7 +135,7 @@ async def test_judge_answer_asks_the_judge_model_for_a_structured_reply() -> Non
     [call] = llm.calls
     assert (call.model, call.parts, call.schema, call.max_output_tokens, call.reasoning_effort) == (
         "judge",
-        [judge_prompt(QUESTION, "The robber moves [p. 2].")],
+        [judge_prompt(QUESTION.question, QUESTION.answer, "The robber moves [p. 2].")],
         JudgeReply,
         50,
         "none",
@@ -166,7 +166,9 @@ async def test_check_answer_answers_from_the_search_results_and_judges_the_answe
     )
     answer_call, judge_call = llm.calls
     assert format_excerpt(RESULT) in str(answer_call.parts[0])
-    assert judge_call.parts == [judge_prompt(QUESTION, "The robber moves [p. 2].")]
+    assert judge_call.parts == [
+        judge_prompt(QUESTION.question, QUESTION.answer, "The robber moves [p. 2].")
+    ]
 
 
 async def test_check_answer_counts_a_missing_verdict_as_wrong(db_session: AsyncSession) -> None:
