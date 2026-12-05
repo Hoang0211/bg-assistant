@@ -7,7 +7,7 @@ from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.messages.tool import tool_call
 from langgraph.runtime import Runtime
 
-from app.chat.prompts import FALLBACK_REPLY
+from app.chat.prompts import CUT_OFF_NOTE, FALLBACK_REPLY
 from app.chat.state import ChatContext, WebPage
 from app.llm.base import ReasoningEffort, Tool
 
@@ -31,8 +31,10 @@ async def stream_reply(
     With web search, the model may search the web, and the message keeps the pages it cites in
     its metadata. A label is streamed first and starts the message's text, so the code, not the
     model, says where an answer comes from. A reply with neither text nor a call, such as a
-    refusal, becomes a short apology, sent to the stream too, so the user is never left without
-    an answer.
+    refusal or a reply cut off inside its only call, becomes a short apology, sent to the stream
+    too, so the user is never left without an answer. A reply cut off, such as at its output
+    cap, is logged, and its text ends with a note saying so when the turn ends with it (no call
+    goes on from it).
     """
 
     def on_text(piece: str) -> None:
@@ -55,8 +57,14 @@ async def stream_reply(
     ]
     pages = [WebPage(title=source.title, url=source.url) for source in reply.web_sources]
     metadata = {"web_sources": pages} if pages else {}
-    if reply.text.strip() or calls:
-        return AIMessage(label + reply.text, tool_calls=calls, response_metadata=metadata)
+    text = reply.text
+    if not reply.complete:
+        logger.warning("the %s reply was cut off before it finished", model)
+        if text.strip() and not calls:
+            on_text(CUT_OFF_NOTE)
+            text += CUT_OFF_NOTE
+    if text.strip() or calls:
+        return AIMessage(label + text, tool_calls=calls, response_metadata=metadata)
     logger.warning("the %s reply had no text; sending the fallback reply", model)
     on_text(FALLBACK_REPLY)
     return AIMessage(label + FALLBACK_REPLY)

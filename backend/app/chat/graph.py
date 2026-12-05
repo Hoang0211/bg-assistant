@@ -70,6 +70,7 @@ def build_graph(checkpointer: BaseCheckpointSaver[str] | None = None) -> ChatGra
     # Like the player count answer: "Seafarers" goes back to the agent, and anything else is
     # answered on its own path.
     builder.add_edge("clarify", "router")
+    # "No thanks" goes straight to the reply: the router would send it back to the agent.
     builder.add_conditional_edges("confirm_web", after_confirm)
     builder.add_edge("web_answer", END)
     builder.add_edge("reply", END)

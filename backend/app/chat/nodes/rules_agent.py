@@ -61,12 +61,16 @@ async def _scope_note(session: AsyncSession, game_id: int, expansion_ids: list[i
 
 
 def _tool_rounds(messages: Sequence[BaseMessage]) -> int:
-    """The agent's searches and game lookups since the user's last message; its questions to the
-    user don't count."""
+    """The agent's searches and game lookups since the user last wrote: a message, or an answer
+    to the agent's question, which may be a new question typed instead of an option. Its
+    questions to the user don't count."""
     lookups = {tool.name for tool in LOOKUPS}
+    asking = {ASK_USER.name, OFFER_WEB_SEARCH.name}
     rounds = 0
     for message in reversed(messages):
-        if isinstance(message, HumanMessage):
+        if isinstance(message, HumanMessage) or (
+            isinstance(message, ToolMessage) and message.name in asking
+        ):
             break
         if isinstance(message, AIMessage) and any(
             call["name"] in lookups for call in message.tool_calls
@@ -229,9 +233,14 @@ async def confirm_web(state: ChatState) -> ChatUpdate:
     return _ask(call, Clarification(question=WEB_QUESTION, options=WEB_OPTIONS, multiple=False))
 
 
-def after_confirm(state: ChatState) -> Literal["web_answer", "router"]:
-    """Search when the user picked "Search the web"; anything else goes to the router, so "No
-    thanks" gets a short reply and a question typed instead is answered on its own path."""
-    if state["messages"][-1].text == WEB_OPTIONS[0]:
+def after_confirm(state: ChatState) -> Literal["web_answer", "reply", "router"]:
+    """Search when the user picked "Search the web", and give a short reply to "No thanks".
+    Anything else, such as a question typed instead, goes to the router to be answered on its own
+    path. "No thanks" doesn't: the router sends an answer to the agent's offer back to the agent,
+    which could search again or offer again."""
+    answer = state["messages"][-1].text
+    if answer == WEB_OPTIONS[0]:
         return "web_answer"
+    if answer == WEB_OPTIONS[1]:
+        return "reply"
     return "router"

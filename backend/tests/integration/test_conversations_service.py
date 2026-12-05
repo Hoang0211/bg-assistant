@@ -12,7 +12,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.chat.graph import ChatGraph
 from app.chat.history import HistoryMessage
 from app.chat.nodes.router import RouteChoice
-from app.chat.prompts import RUN_FAILED_ERROR, TOO_LONG_ERROR, WEB_OPTIONS, WEB_QUESTION
+from app.chat.prompts import (
+    RUN_FAILED_ERROR,
+    TOO_LONG_ERROR,
+    UNRUN_CALL_RESULT,
+    WEB_OPTIONS,
+    WEB_QUESTION,
+)
 from app.chat.state import ChatState
 from app.chat.streaming import ClarificationEvent, DoneEvent, ErrorEvent, RouteEvent
 from app.config import get_settings
@@ -434,9 +440,7 @@ async def test_send_message_answers_the_question_the_conversation_waits_on(
     async with postgres_graph(database_url) as graph:
         await _ask_web_question(graph, conversation.id)
 
-        await _sent(
-            db_session, graph, conversation, "No thanks", RouteChoice(route="other"), "Sure."
-        )
+        await _sent(db_session, graph, conversation, "No thanks", "Sure.")
 
         state = await graph.aget_state(thread_config(conversation.id))
 
@@ -472,3 +476,84 @@ async def test_send_message_ends_with_an_error_event_when_the_run_fails(
 
     assert events == [RouteEvent(route="other"), ErrorEvent(message=message)]
     assert f"conversation {conversation.id}" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("target", "method"),
+    [("graph", "aget_state"), ("session", "execute")],
+    ids=["reading the saved state", "marking it used"],
+)
+async def test_send_message_ends_with_an_error_event_when_the_setup_before_the_run_fails(
+    target: str,
+    method: str,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    database_url: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async def fail(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("the database went away")
+
+    conversation = await _add_conversation(db_session)
+
+    async with postgres_graph(database_url) as graph:
+        monkeypatch.setattr({"graph": graph, "session": db_session}[target], method, fail)
+        with caplog.at_level(logging.ERROR):
+            events = await _sent(db_session, graph, conversation, "Hi!")
+
+    # The response has already started, so the client learns of the failure only from the stream.
+    assert events == [ErrorEvent(message=RUN_FAILED_ERROR)]
+    assert f"a run of conversation {conversation.id} failed" in caplog.text
+
+
+async def test_send_message_still_ends_with_done_when_pruning_the_checkpoints_fails(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    database_url: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async def fail(thread_ids: object) -> None:
+        raise RuntimeError("the database went away")
+
+    conversation = await _add_conversation(db_session)
+
+    async with postgres_graph(database_url) as graph:
+        monkeypatch.setattr(_checkpointer(graph), "aprune", fail)
+        with caplog.at_level(logging.ERROR):
+            events = await _sent(
+                db_session, graph, conversation, "Hi!", RouteChoice(route="other"), "Hello!"
+            )
+
+    assert events[-1] == DoneEvent()
+    assert f"could not prune the checkpoints of conversation {conversation.id}" in caplog.text
+
+
+async def test_send_message_answers_the_tool_calls_its_failed_run_left_open(
+    db_session: AsyncSession, database_url: str
+) -> None:
+    conversation = await _add_conversation(db_session)
+    calls = [ToolCall(f"call_{n}", "find_games", {"query": "catan"}) for n in (1, 2)]
+    lookup = ChatReply("", True, Usage(0, 0, 0, 0), calls)
+
+    async with postgres_graph(database_url) as graph:
+        # The lookup fails: the test context's sessions are bound to no database.
+        failed = await _sent(
+            db_session,
+            graph,
+            conversation,
+            "Can I trade?",
+            RouteChoice(route="rules_question"),
+            lookup,
+        )
+        await _sent(db_session, graph, conversation, "Hi!", RouteChoice(route="other"), "Hello!")
+        state = await graph.aget_state(thread_config(conversation.id))
+
+    assert failed[-1] == ErrorEvent(message=RUN_FAILED_ERROR)
+    # OpenAI refuses a history with a call and no result, so each call gets one before "Hi!".
+    call, *results, message = state.values["messages"][1:5]
+    assert [result["id"] for result in call.tool_calls] == ["call_1", "call_2"]
+    assert [(type(result).__name__, result.tool_call_id, result.text) for result in results] == [
+        ("ToolMessage", "call_1", UNRUN_CALL_RESULT),
+        ("ToolMessage", "call_2", UNRUN_CALL_RESULT),
+    ]
+    assert message.text == "Hi!"

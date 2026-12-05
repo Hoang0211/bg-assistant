@@ -540,6 +540,18 @@ async def test_openai_provider_chat_returns_the_text_tool_calls_sources_and_usag
     )
 
 
+async def test_openai_provider_chat_drops_a_tool_call_its_cut_off_reply_left_unfinished() -> None:
+    # The output cap was reached inside the call's arguments, so they aren't JSON.
+    cut_off = SimpleNamespace(
+        type="function_call", call_id="call_1", name="search_rules", arguments='{"query": "tra'
+    )
+    provider, _ = _openai_provider(_response("Let me check.", "incomplete", output=[cut_off]))
+
+    reply = await provider.chat("gpt-test", "", [], [SEARCH_TOOL], 1500, "low", _ignore)
+
+    assert (reply.text, reply.complete, reply.tool_calls) == ("Let me check.", False, [])
+
+
 async def test_openai_provider_chat_raises_context_too_long_past_the_models_window() -> None:
     too_long = _bad_request("context_length_exceeded")
     provider, _ = _openai_provider(_response("", "completed"), too_long)

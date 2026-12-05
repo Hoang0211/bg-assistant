@@ -96,15 +96,28 @@ async def test_rules_agent_can_only_answer_or_offer_a_web_search_once_its_rounds
             *_rounds(get_settings().agent_tool_rounds - 1),
             *_round("call_offer", OFFER_WEB_SEARCH.name),
         ],
+        # The user's answer may be a new question, typed instead of picking an option.
+        [
+            QUESTION,
+            *_rounds(get_settings().agent_tool_rounds),
+            *_round("call_ask", ASK_USER.name),
+        ],
+        [
+            QUESTION,
+            *_rounds(get_settings().agent_tool_rounds),
+            *_round("call_offer", OFFER_WEB_SEARCH.name),
+        ],
     ],
     ids=[
         "one round left",
         "rounds for an earlier message",
         "questions to the user",
         "web search offers",
+        "rounds before an answer to its question",
+        "rounds before an answer to its offer",
     ],
 )
-async def test_rules_agent_counts_only_its_lookups_since_the_users_message(
+async def test_rules_agent_counts_only_its_lookups_since_the_user_last_wrote(
     messages: list[AnyMessage],
 ) -> None:
     llm = FakeLLMProvider(["The robber blocks a hex."])
@@ -143,13 +156,13 @@ async def test_run_tools_refuses_a_tool_the_agent_does_not_have() -> None:
     ("answer", "step"),
     [
         ("Search the web", "web_answer"),
-        ("No thanks", "router"),
+        ("No thanks", "reply"),
         ("Then how do ports work?", "router"),
     ],
     ids=["yes", "no", "something else"],
 )
 def test_after_confirm_searches_only_when_the_user_picks_the_search(
-    answer: str, step: Literal["web_answer", "router"]
+    answer: str, step: Literal["web_answer", "reply", "router"]
 ) -> None:
     offer, _ = _round("call_1", OFFER_WEB_SEARCH.name)
     reply = ToolMessage(answer, tool_call_id="call_1", name=OFFER_WEB_SEARCH.name)

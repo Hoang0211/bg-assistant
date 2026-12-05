@@ -103,10 +103,18 @@ PLAYERS_OPTIONS = ["2", "3", "4", "5", "6 or more", "It doesn't matter"]
 # Sent when the model's reply has no text, such as a refusal, so the user always gets an answer.
 FALLBACK_REPLY = "Sorry, I couldn't write a reply to that. Please try again."
 
+# Ends a reply cut off before it finished, such as at its output cap, so the user doesn't take
+# part of an answer for all of it.
+CUT_OFF_NOTE = "\n\n(This answer was cut short. Try asking again.)"
+
 # The error events' messages: a conversation too long for the model fails on every message, since
 # the history is never trimmed; any other failure may pass.
 TOO_LONG_ERROR = "This chat is too long to continue. Start a new chat."
 RUN_FAILED_ERROR = "Something went wrong. Try again."
+
+# The result of a tool call whose run failed before running it: OpenAI refuses a history with a
+# call and no result, so without one every later message in the chat would fail.
+UNRUN_CALL_RESULT = "Not run: this failed before it finished."
 
 # Added to the rules agent's last call for a message, which can't look anything up.
 LAST_ROUND_NOTE = (
@@ -114,8 +122,8 @@ LAST_ROUND_NOTE = (
     "what you couldn't find."
 )
 
-# Asked when the rules agent offers a web search; only the first option searches, and anything
-# else goes to the router, so "No thanks" gets a short reply and a new question is answered.
+# Asked when the rules agent offers a web search: the first option searches, the second gets a
+# short reply, and anything else goes to the router, so a new question is answered.
 WEB_QUESTION = "Search the web for this?"
 WEB_OPTIONS = ["Search the web", "No thanks"]
 

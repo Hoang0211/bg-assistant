@@ -7,7 +7,7 @@ from langgraph.types import Command
 
 from app.chat.graph import build_graph
 from app.chat.nodes.router import RouteChoice
-from app.chat.prompts import WEB_LABEL, WEB_OPTIONS, WEB_QUESTION
+from app.chat.prompts import REPLY_INSTRUCTIONS, WEB_LABEL, WEB_OPTIONS, WEB_QUESTION
 from app.chat.state import ChatState
 from app.llm.base import ChatReply, ToolCall, Usage, WebSource
 from app.llm.fake import FakeLLMProvider
@@ -105,18 +105,18 @@ async def test_graph_answers_from_the_web_once_the_user_agrees() -> None:
     assert llm.chat_calls[-1].web_search
 
 
-async def test_graph_routes_a_no_to_the_web_search_back_through_the_router() -> None:
+async def test_graph_replies_to_a_no_to_the_web_search_without_the_router() -> None:
     graph = build_graph(InMemorySaver())
-    llm = FakeLLMProvider(
-        [RouteChoice(route="rules_question"), OFFER, RouteChoice(route="other"), "No problem."]
-    )
+    llm = FakeLLMProvider([RouteChoice(route="rules_question"), OFFER, "No problem."])
     context = chat_context(llm)
 
     await graph.ainvoke(QUESTION, CONFIG, context=context)
     state = await graph.ainvoke(Command(resume="No thanks"), CONFIG, context=context)
 
-    # The router reads the answer after the offer, and nothing searches the web.
-    _, router_call = llm.calls
-    assert f"Assistant: {WEB_QUESTION}\n\nUser: No thanks" in str(router_call.parts[0])
-    assert not any(call.web_search for call in llm.chat_calls)
+    # The router would send an answer to the agent's offer back to the agent, which could
+    # search again or offer again; the reply only acknowledges it, and nothing searches the web.
+    assert len(llm.calls) == 1  # the router, for the question only
+    _, reply_call = llm.chat_calls
+    assert reply_call.instructions == REPLY_INSTRUCTIONS
+    assert not reply_call.web_search
     assert state["messages"][-1].text == "No problem."

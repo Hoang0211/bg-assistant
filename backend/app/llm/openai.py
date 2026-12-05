@@ -109,11 +109,18 @@ def _tool_params(tools: Sequence[Tool], web_search: bool) -> list[ToolParam]:
 
 
 def _tool_calls(response: Response) -> list[ToolCall]:
-    return [
-        ToolCall(id=item.call_id, name=item.name, arguments=json.loads(item.arguments))
-        for item in response.output
-        if item.type == "function_call"
-    ]
+    """The reply's tool calls. A reply cut off at its output cap may stop inside a call's
+    arguments, which then aren't JSON: that call is left out, since it can't be run."""
+    calls: list[ToolCall] = []
+    for item in response.output:
+        if item.type != "function_call":
+            continue
+        try:
+            arguments = json.loads(item.arguments)
+        except json.JSONDecodeError:
+            continue
+        calls.append(ToolCall(id=item.call_id, name=item.name, arguments=arguments))
+    return calls
 
 
 def _web_sources(response: Response) -> list[WebSource]:

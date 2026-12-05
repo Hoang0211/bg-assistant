@@ -11,7 +11,7 @@ import logging
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.types import Command, StateSnapshot
@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.chat.graph import ChatGraph
 from app.chat.history import HistoryMessage, chat_history
-from app.chat.prompts import RUN_FAILED_ERROR, TOO_LONG_ERROR
+from app.chat.prompts import RUN_FAILED_ERROR, TOO_LONG_ERROR, UNRUN_CALL_RESULT
 from app.chat.state import ChatContext, ChatState
 from app.chat.streaming import ChatEvent, ClarificationEvent, ErrorEvent, stream_events
 from app.config import Settings
@@ -252,6 +252,18 @@ async def set_scope(
     await _write_scope(graph, conversation.id, game_id, expansion_ids)
 
 
+def _unrun_results(state: StateSnapshot) -> list[ToolMessage]:
+    """A result for each tool call the last saved message makes, when a failed run never ran
+    them (such as a search whose embedder couldn't load)."""
+    messages = state.values.get("messages", [])
+    if not messages or not isinstance(messages[-1], AIMessage):
+        return []
+    return [
+        ToolMessage(UNRUN_CALL_RESULT, tool_call_id=str(call["id"]), name=call["name"])
+        for call in messages[-1].tool_calls
+    ]
+
+
 async def send_message(
     session: AsyncSession,
     graph: ChatGraph,
@@ -262,26 +274,33 @@ async def send_message(
     """The events of the run the user's text starts: the answer to the question the
     conversation waits on, or else a new message.
 
-    The conversation is marked as just used, so the cap keeps it. A failed run ends with an
-    error event instead of done. Once the run ends, only its latest checkpoint is kept: the graph
-    reads no other, and each one holds the whole conversation again.
+    A new message comes after a result for any tool call a failed run left without one, since
+    OpenAI refuses such a history. The conversation is marked as just used, so the cap keeps it.
+    A failed run, or a failure before it starts, ends with an error event instead of done: the
+    response has already started, so the stream is the only way left to tell the client.
+
+    Once the run ends, only its latest checkpoint is kept: the graph reads no other, and each one
+    holds the whole conversation again. A failure there is only logged, since the client already
+    has its last event, and the next run tries again.
     """
-    run: ChatState | Command[str]
-    if await waiting_question(graph, conversation.id) is not None:
-        run = Command(resume=text)
-    else:
-        run = {"messages": [HumanMessage(text)]}
-    conversation.updated_at = (
-        await session.execute(
-            update(Conversation)
-            .where(Conversation.id == conversation.id)
-            .values(updated_at=func.now())
-            .returning(Conversation.updated_at)
-        )
-    ).scalar_one()
-    await session.commit()
+    config = thread_config(conversation.id)
     try:
-        async for event in stream_events(graph, run, thread_config(conversation.id), context):
+        state = await graph.aget_state(config)
+        run: ChatState | Command[str]
+        if _waiting(state) is not None:
+            run = Command(resume=text)
+        else:
+            run = {"messages": [*_unrun_results(state), HumanMessage(text)]}
+        conversation.updated_at = (
+            await session.execute(
+                update(Conversation)
+                .where(Conversation.id == conversation.id)
+                .values(updated_at=func.now())
+                .returning(Conversation.updated_at)
+            )
+        ).scalar_one()
+        await session.commit()
+        async for event in stream_events(graph, run, config, context):
             yield event
     except ContextTooLongError:
         logger.warning("conversation %s no longer fits in the model's context", conversation.id)
@@ -289,4 +308,10 @@ async def send_message(
     except Exception:
         logger.exception("a run of conversation %s failed", conversation.id)
         yield ErrorEvent(message=RUN_FAILED_ERROR)
-    await _checkpointer(graph).aprune([str(conversation.id)])
+    try:
+        await _checkpointer(graph).aprune([str(conversation.id)])
+    except Exception:
+        logger.exception(
+            "could not prune the checkpoints of conversation %s; its next run tries again",
+            conversation.id,
+        )

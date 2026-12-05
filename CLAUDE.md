@@ -29,7 +29,7 @@ Run `just` to list everything. The main ones:
 - Routes in each `backend/app/api/` file, and their API tests, are grouped by URL in the order `/docs` shows them, and within a URL go GET, POST, PATCH, DELETE. Within each route's tests, success comes first, then errors by status code.
 - In each module, a private helper (`_name`) sits right above the first function that uses it; entry points (`main`, `_main`) go last.
 - Model names and tunables live in `backend/app/config.py`; `.env` holds only secrets and switches.
-- Prompts are append-only: static system prompt and tools first, history never trimmed or rewritten (for OpenAI prompt caching).
+- Prompts that write answers are append-only: static system prompt and tools first, history never trimmed or rewritten (for OpenAI prompt caching). Only the router and the recommendation filter read a window, the last `recent_messages`, so an old request doesn't leak into a new one.
 - Chunk text is prefixed with its section path only, never the game name.
 - sentence-transformers and PyTorch take seconds to import, so keep them off the app's startup path: shared types live in modules that import no heavy library, code that needs the embedder gets it passed in (created in the lifespan or the CLI), and `BgeEmbedder.__init__`, the one place that loads it, imports it inside the function. A test checks that importing `app.main` loads neither.
 - The frontend calls the backend only through the typed client in `frontend/src/api/client.ts`.

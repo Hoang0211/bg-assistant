@@ -132,8 +132,9 @@ class Settings(BaseSettings):
     # A conversation's title is its first message, cut at a word to this many characters.
     conversation_title_length: int = 60
 
-    # The rules agent's tool calls for one message (finding the game, searching): after this
-    # many, it must answer from what it has, so a confused agent can't loop and keep spending.
+    # The rules agent's lookups (finding the game, searching) since the user last wrote, a message
+    # or an answer to its question: after this many, it must answer from what it has, so a
+    # confused agent can't loop and keep spending.
     agent_tool_rounds: int = 5
 
     # Whether the rules agent may offer to search the web when the rulebook doesn't cover a
