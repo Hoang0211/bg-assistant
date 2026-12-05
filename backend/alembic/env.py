@@ -1,11 +1,13 @@
 import asyncio
 from logging.config import fileConfig
+from typing import Any
 
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from alembic import context
+from app.chat.checkpointer import CHECKPOINT_TABLES, create_checkpoint_tables
 from app.config import get_settings
 from app.db.models import Base
 
@@ -31,6 +33,12 @@ target_metadata = Base.metadata
 # ... etc.
 
 
+def _include_name(name: str | None, type_: str, parent_names: Any) -> bool:
+    """Leave the chat checkpointer's tables out of autogenerate: our models don't describe them,
+    and LangGraph creates and updates them (after our migrations, below)."""
+    return not (type_ == "table" and name in CHECKPOINT_TABLES)
+
+
 def run_migrations_offline() -> None:
     """Run migrations in 'offline' mode.
 
@@ -47,6 +55,7 @@ def run_migrations_offline() -> None:
     context.configure(
         url=url,
         target_metadata=target_metadata,
+        include_name=_include_name,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
     )
@@ -56,7 +65,9 @@ def run_migrations_offline() -> None:
 
 
 def do_run_migrations(connection: Connection) -> None:
-    context.configure(connection=connection, target_metadata=target_metadata)
+    context.configure(
+        connection=connection, target_metadata=target_metadata, include_name=_include_name
+    )
 
     with context.begin_transaction():
         context.run_migrations()
@@ -78,6 +89,12 @@ async def run_async_migrations() -> None:
         await connection.run_sync(do_run_migrations)
 
     await connectable.dispose()
+
+    # The chat checkpointer's own tables, so a migrated database is ready for chats too. Only
+    # what's missing is added, so this is safe after any command.
+    url = config.get_main_option("sqlalchemy.url")
+    assert url is not None  # set at the top of this file
+    await create_checkpoint_tables(url)
 
 
 def run_migrations_online() -> None:

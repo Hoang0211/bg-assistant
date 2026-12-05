@@ -17,6 +17,10 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
     database_url: str = "postgresql+psycopg://bg:bg@localhost:5432/bg_assistant"
 
+    # The most connections the chat's checkpointer keeps open; it opens them only when a chat
+    # needs one, so starting the app connects to nothing.
+    checkpoint_pool_size: int = 5
+
     # Relative paths are resolved from the directory the app runs in (backend/).
     upload_dir: Path = Path("data/uploads")
 
@@ -61,9 +65,27 @@ class Settings(BaseSettings):
     # Chunks a search returns: the ones sent to the LLM, and the ones the eval scores.
     search_results: int = 5
 
+    # Games a recommendation request returns, for the LLM to explain.
+    recommendation_results: int = 5
+
+    # The rules agent's find_games: a game matches when the name and the query share enough
+    # letter triples (pg_trgm's word similarity, whichever way round is higher). Tried on
+    # 2026-11-26: real matches scored 0.62 or more, typos included ("splender"), and unrelated
+    # names 0.33 or less ("catan" against Carcassonne). Equal scores are ordered by the whole
+    # name's similarity, so "catan junior" puts Catan Junior before Catan. At most this many game
+    # families come back.
+    game_match_threshold: float = 0.5
+    game_candidates: int = 5
+
     # "openai", or "fake" for scripted replies with no API key (tests always use it).
     llm_provider: Literal["openai", "fake"] = "openai"
     openai_api_key: SecretStr = SecretStr("")  # set in .env only
+
+    # LangSmith tracing of each chat run, LLM call and search: on only when switched on in .env
+    # with a key there, since the traces (messages, rulebook excerpts, answers) leave the machine.
+    langsmith_tracing: bool = False
+    langsmith_api_key: SecretStr = SecretStr("")  # set in .env only
+    langsmith_project: str = "bg-assistant"
 
     # Seconds before a request to the LLM is given up and retried.
     llm_timeout_seconds: float = 120
@@ -91,6 +113,33 @@ class Settings(BaseSettings):
     judge_model: str = "gpt-6.1-sol"
     judge_reasoning_effort: ReasoningEffort = "low"
     judge_max_output_tokens: int = 800
+
+    # The cheap model for chat's small jobs: routing each message, reading a recommendation
+    # request, and short replies to anything else. "low", not "none": with no reasoning it has
+    # been reported to add a stray message to structured replies.
+    fast_model: str = "gpt-6-luna"
+    fast_reasoning_effort: ReasoningEffort = "low"
+    fast_max_output_tokens: int = 1000
+
+    # The router and the recommendation request read only this many of the latest messages: the
+    # request being made, and enough before it for a follow-up like "something shorter".
+    recent_messages: int = 10
+
+    # How many conversations are kept: creating one more deletes the least recently used, with
+    # its saved state, so the sidebar and the checkpointer's tables don't grow forever.
+    max_conversations: int = 10
+
+    # A conversation's title is its first message, cut at a word to this many characters.
+    conversation_title_length: int = 60
+
+    # The rules agent's lookups (finding the game, searching) since the user last wrote, a message
+    # or an answer to its question: after this many, it must answer from what it has, so a
+    # confused agent can't loop and keep spending.
+    agent_tool_rounds: int = 5
+
+    # Whether the rules agent may offer to search the web when the rulebook doesn't cover a
+    # question; each search the user agrees to is billed by OpenAI on top of the tokens.
+    web_search_enabled: bool = True
 
     # The answer check's full answers quote the rulebooks, so they're written here, git-ignored,
     # instead of to the committed reports.

@@ -63,3 +63,16 @@ async def test_llm_parser_needs_an_api_key_only_to_call_the_model(tmp_path: Path
 
     with pytest.raises(RuntimeError, match="OPENAI_API_KEY"):
         await LlmParser(NO_KEY).parse(path, 1, None)
+
+
+async def test_llm_parser_aclose_closes_its_provider() -> None:
+    llm = FakeLLMProvider([])
+
+    await LlmParser(get_settings(), llm).aclose()
+
+    assert llm.closed
+
+
+async def test_llm_parser_aclose_creates_no_provider_to_close() -> None:
+    # Creating the OpenAI provider without a key would raise.
+    await LlmParser(NO_KEY).aclose()

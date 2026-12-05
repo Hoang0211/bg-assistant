@@ -3,6 +3,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.db.models import EMBEDDING_DIMENSION, Chunk, ChunkType, Game, Rulebook
 from app.evaluation.metrics import Place
 from app.evaluation.questions import ExpectedPlace, GoldenQuestion
@@ -95,11 +96,13 @@ async def test_family_game_ids_returns_the_whole_family_for_an_expansion(
     assert await family_game_ids(db_session, "Second") == [base.id, first.id, second.id]
 
 
-async def test_evaluate_question_scores_the_top_k_results(db_session: AsyncSession) -> None:
+async def test_evaluate_question_scores_the_top_search_results(db_session: AsyncSession) -> None:
     embedder = FakeEmbedder()
     await _add_ranked_chunks(db_session, embedder)
 
-    result = await evaluate_question(db_session, embedder, QUESTION, k=2)
+    settings = get_settings().model_copy(update={"search_results": 2})
+
+    result = await evaluate_question(db_session, embedder, settings, QUESTION)
 
     assert result == QuestionResult(
         question=QUESTION,

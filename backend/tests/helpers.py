@@ -1,14 +1,29 @@
+import uuid
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
 import pymupdf
 from httpx2 import AsyncClient
+from langchain_core.runnables import RunnableConfig
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from langgraph.runtime import Runtime
+from langgraph.types import Command
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.db.models import Rulebook
+from app.chat.checkpointer import create_checkpoint_pool
+from app.chat.graph import ChatGraph, build_graph
+from app.chat.state import ChatContext, ChatState
+from app.chat.streaming import ChatEvent, stream_events
+from app.config import Settings, get_settings
+from app.db.models import Chunk, ChunkType, Game, Rulebook, RulebookStatus
 from app.ingestion.elements import Element
+from app.ingestion.embedder import FakeEmbedder
 from app.ingestion.parsers import FakeParser, ParsedRulebook
+from app.llm.base import ChatReply, LLMProvider, ToolCall, Usage
+from app.retrieval.recommend import RecommendationFilter
 
 
 class FailingParser:
@@ -74,6 +89,113 @@ def add_text_page(
     if page_number is not None:
         page.insert_text((290, 800), str(page_number), fontsize=9)
     return page
+
+
+def wanted(**asked: Any) -> RecommendationFilter:
+    """A recommendation request for what's given, with nothing else asked for."""
+    nothing: dict[str, Any] = {
+        "players": None,
+        "max_play_time": None,
+        "youngest_age": None,
+        "genres": [],
+        "mood": [],
+        "include_expansions": False,
+    }
+    return RecommendationFilter(**{**nothing, **asked})
+
+
+def chat_context(
+    llm: LLMProvider,
+    sessionmaker: async_sessionmaker[AsyncSession] | None = None,
+    settings: Settings | None = None,
+) -> ChatContext:
+    """What a chat run is given, with the fake embedder and the test settings unless others are
+    given.
+
+    Without a sessionmaker the sessions are bound to nothing, for runs that never open one.
+    """
+    return ChatContext(
+        settings or get_settings(), llm, sessionmaker or async_sessionmaker(), FakeEmbedder()
+    )
+
+
+def chat_runtime(
+    llm: LLMProvider,
+    sessionmaker: async_sessionmaker[AsyncSession] | None = None,
+    stream: list[Any] | None = None,
+    settings: Settings | None = None,
+) -> Runtime[ChatContext]:
+    """What a chat node gets in a run: the chat context and the custom stream."""
+    return Runtime(
+        context=chat_context(llm, sessionmaker, settings),
+        stream_writer=(stream if stream is not None else []).append,
+    )
+
+
+@asynccontextmanager
+async def postgres_graph(database_url: str) -> AsyncGenerator[ChatGraph, None]:
+    """The chat graph saving to Postgres on a pool of its own, as one run of the backend has it.
+
+    The checkpointer writes through its own connections, so nothing it saves is rolled back: each
+    test uses thread ids of its own.
+    """
+    settings = get_settings().model_copy(update={"database_url": database_url})
+    async with create_checkpoint_pool(settings) as pool:
+        yield build_graph(AsyncPostgresSaver(pool))
+
+
+async def chat_events(
+    graph: ChatGraph, run: ChatState | Command[str], context: ChatContext
+) -> list[ChatEvent]:
+    """Every event of one run of the conversation, in order."""
+    config: RunnableConfig = {"configurable": {"thread_id": "conversation-1"}}
+    return [event async for event in stream_events(graph, run, config, context)]
+
+
+def tool_reply(name: str, call_id: str = "call_1", **arguments: Any) -> ChatReply:
+    """A scripted chat reply that calls one tool."""
+    return ChatReply("", True, Usage(0, 0, 0, 0), [ToolCall(call_id, name, arguments)])
+
+
+async def add_game(db_session: AsyncSession, name: str, base: Game | None = None) -> Game:
+    game = Game(name=name, is_expansion=base is not None, base_game_id=base.id if base else None)
+    db_session.add(game)
+    await db_session.flush()
+    return game
+
+
+async def add_rulebook(
+    db_session: AsyncSession,
+    game: Game,
+    status: RulebookStatus = RulebookStatus.READY,
+    chunks: list[str] | None = None,
+) -> Rulebook:
+    """A rulebook with a chunk of each text, all on page 3 under "Rules"."""
+    rulebook = Rulebook(
+        game_id=game.id,
+        filename=f"{game.name}.pdf",
+        storage_path=f"{game.name}.pdf",
+        page_count=10,
+        sha256=uuid.uuid4().hex * 2,
+        status=status,
+    )
+    db_session.add(rulebook)
+    await db_session.flush()
+    for content in chunks or []:
+        db_session.add(
+            Chunk(
+                rulebook_id=rulebook.id,
+                game_id=game.id,
+                section_path="Rules",
+                chunk_type=ChunkType.SECTION,
+                page_start=3,
+                page_end=3,
+                content=content,
+                embedding=FakeEmbedder().embed_query(content),
+            )
+        )
+    await db_session.flush()
+    return rulebook
 
 
 async def post_game(client: AsyncClient, **fields: object) -> dict[str, Any]:

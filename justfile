@@ -138,3 +138,22 @@ eval-text:
 [working-directory: 'backend']
 eval-answers:
     uv run python -m app.cli eval-answers
+
+# Route each message in backend/eval/routing_messages.json with the chat's router, which spends a
+# little OpenAI credit; the report goes to backend/eval/reports/.
+[working-directory: 'backend']
+eval-routing:
+    uv run python -m app.cli eval-routing
+
+# Send each golden question and each scenario in backend/eval/chat_scenarios.json through the chat
+# on the eval database, then grade the answers, which spends OpenAI credit; the report goes to
+# backend/eval/reports/, the full answers to the git-ignored backend/data/answer-checks/.
+[working-directory: 'backend']
+eval-chat:
+    uv run python -m app.cli eval-chat
+
+# Chat with the assistant in the terminal, saved to the dev database like the app's chats; each
+# reply spends a little OpenAI credit. `just chat --conversation 3` continues chat 3.
+[working-directory: 'backend']
+chat *args:
+    uv run python -m app.cli chat {{args}}

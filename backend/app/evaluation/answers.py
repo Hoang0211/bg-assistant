@@ -13,7 +13,7 @@ from app.evaluation.questions import GoldenQuestion
 from app.evaluation.retrieval import family_game_ids
 from app.ingestion.embedder import Embedder
 from app.llm.base import Completion, LLMProvider, StructuredCompletion
-from app.retrieval.hybrid import SearchResult, hybrid_search
+from app.retrieval.hybrid import SearchResult, format_excerpt, hybrid_search
 
 logger = logging.getLogger(__name__)
 
@@ -45,20 +45,9 @@ question. Each excerpt starts with its game, section and pages in square bracket
 answer from general knowledge."""
 
 
-def _pages(result: SearchResult) -> str:
-    if result.page_start == result.page_end:
-        return f"p. {result.page_start}"
-    return f"pp. {result.page_start}–{result.page_end}"
-
-
-def _excerpt(result: SearchResult) -> str:
-    kind = "expansion" if result.is_expansion else "base game"
-    label = f"{result.game_name} ({kind}) › {result.section_path}, {_pages(result)}"
-    return f"[{label}]\n{result.content}"
-
-
 def answer_prompt(question: str, results: list[SearchResult]) -> str:
-    excerpts = "\n\n".join(_excerpt(result) for result in results)
+    # The same excerpts as chat's search_rules tool gives the agent.
+    excerpts = "\n\n".join(format_excerpt(result) for result in results)
     return f"Rulebook excerpts:\n\n{excerpts}\n\nQuestion: {question}"
 
 
@@ -82,7 +71,8 @@ class JudgeReply(BaseModel):
     verdict: Verdict
 
 
-_JUDGE_INSTRUCTIONS = """\
+# Shared with the chat eval, which adds how to judge whether the excerpts support the answer.
+JUDGE_INSTRUCTIONS = """\
 You grade an answer to a board game rules question against the reference answer, which is
 correct. Give your reason in one or two sentences, then the verdict:
 
@@ -102,12 +92,8 @@ example's result as the general rule, or an expansion's or a card's rule as a ru
 game."""
 
 
-def judge_prompt(question: GoldenQuestion, answer: str) -> str:
-    return (
-        f"Question: {question.question}\n\n"
-        f"Reference answer: {question.answer}\n\n"
-        f"Answer to grade: {answer}"
-    )
+def judge_prompt(question: str, reference: str, answer: str) -> str:
+    return f"Question: {question}\n\nReference answer: {reference}\n\nAnswer to grade: {answer}"
 
 
 async def judge_answer(
@@ -116,8 +102,8 @@ async def judge_answer(
     """The judge model's reason and verdict, comparing the answer with the golden answer."""
     return await llm.complete_structured(
         settings.judge_model,
-        _JUDGE_INSTRUCTIONS,
-        [judge_prompt(question, answer)],
+        JUDGE_INSTRUCTIONS,
+        [judge_prompt(question.question, question.answer, answer)],
         JudgeReply,
         settings.judge_max_output_tokens,
         settings.judge_reasoning_effort,
@@ -133,9 +119,7 @@ async def check_answer(
 ) -> AnswerResult:
     """Search the question's game family with hybrid search, answer from the top, judge it."""
     game_ids = await family_game_ids(session, question.game)
-    results = await hybrid_search(
-        session, embedder, question.question, game_ids, limit=settings.search_results
-    )
+    results = await hybrid_search(session, embedder, settings, question.question, game_ids)
     answer = await answer_question(llm, settings, question.question, results)
     if not answer.complete:
         logger.warning("%s's answer was cut off at the output-token cap", question.id)

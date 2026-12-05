@@ -1,0 +1,137 @@
+{
+  "about": "Labelled messages for the routing eval. Each message goes to the chat's router after the turns in before, in a chat set to game when it has one, and route is the path it should take: recommendation (pick or suggest a game from the library, or change an earlier request), rules_question (how a game is played, including follow-ups and answers to the assistant's rules questions) or other (anything else). The tricky ones are short replies whose route comes from the turn before, and replies that ask for something else instead.",
+  "messages": [
+    {"id": "rules-01", "message": "Can I trade with other players when it's not my turn in Catan?", "route": "rules_question"},
+    {"id": "rules-02", "message": "How does the robber work?", "route": "rules_question"},
+    {"id": "rules-03", "message": "what happens when a deck runs out in splendor", "route": "rules_question"},
+    {"id": "rules-04", "message": "In Power Grid, how many cities end the game with 4 players?", "route": "rules_question"},
+    {"id": "rules-05", "message": "Is it legal to reserve the top card of a deck without looking?", "route": "rules_question"},
+    {"id": "rules-06", "message": "how do mermaid cards score", "route": "rules_question"},
+    {"id": "rules-07", "message": "Do I have to give back gems if I end my turn with 11?", "route": "rules_question"},
+    {"id": "rules-08", "message": "Explain the setup for a 3-player game of Splendor.", "route": "rules_question"},
+    {"id": "rules-09", "message": "What do the Extra Pepper event cards do?", "route": "rules_question"},
+    {"id": "rules-10", "message": "can the seahorse stand in for a shell", "route": "rules_question"},
+    {"id": "rules-11", "message": "Who goes first in Rebel Princess?", "route": "rules_question"},
+    {"id": "rules-12", "message": "Is the robber allowed to start on the desert?", "route": "rules_question"},
+    {
+      "id": "rules-follow-up",
+      "before": [
+        {"role": "user", "text": "How does trading work in Catan?"},
+        {"role": "assistant", "text": "On your turn you can trade resources with the other players, in any deal you agree on [Catan p. 7]."}
+      ],
+      "message": "And with the bank?",
+      "route": "rules_question"
+    },
+    {
+      "id": "rules-answer-expansions",
+      "before": [
+        {"role": "user", "text": "How many points are three octopus cards worth?"},
+        {"role": "assistant", "text": "Which expansions are in play?"}
+      ],
+      "message": "Extra Salt",
+      "route": "rules_question"
+    },
+    {
+      "id": "rules-instead-of-players",
+      "before": [
+        {"role": "user", "text": "Suggest a game for tonight"},
+        {"role": "assistant", "text": "How many people will play?"}
+      ],
+      "message": "Actually, how do you set up Catan?",
+      "route": "rules_question"
+    },
+    {"id": "rules-chat-game", "game": "Catan", "message": "How likely is it that an 8 gets rolled?", "route": "rules_question"},
+    {"id": "rules-chat-game-no-dice", "game": "Sea Salt & Paper", "message": "How likely is it that an 8 gets rolled?", "route": "rules_question"},
+    {"id": "rec-01", "message": "Suggest a game for 4 players", "route": "recommendation"},
+    {"id": "rec-02", "message": "What should we play tonight? We're 6 people", "route": "recommendation"},
+    {"id": "rec-03", "message": "something cooperative under an hour", "route": "recommendation"},
+    {"id": "rec-04", "message": "Any good two-player games in my library?", "route": "recommendation"},
+    {"id": "rec-05", "message": "I want a light game for my family, the kids are 8", "route": "recommendation"},
+    {"id": "rec-06", "message": "Which of my games is the quickest to play?", "route": "recommendation"},
+    {"id": "rec-07", "message": "Pick a game for me, I can't decide", "route": "recommendation"},
+    {"id": "rec-08", "message": "We're in the mood for a heavy strategy game, what fits?", "route": "recommendation"},
+    {"id": "rec-09", "message": "Is there anything in my collection that plays solo?", "route": "recommendation"},
+    {
+      "id": "rec-shorter",
+      "before": [
+        {"role": "user", "text": "Recommend a game for 3"},
+        {"role": "assistant", "text": "Power Grid fits 3 players, with plenty of strategy. Catan works well for 3 too."}
+      ],
+      "message": "something shorter",
+      "route": "recommendation"
+    },
+    {
+      "id": "rec-more-players",
+      "before": [
+        {"role": "user", "text": "Recommend a game for 3"},
+        {"role": "assistant", "text": "Power Grid fits 3 players, with plenty of strategy. Catan works well for 3 too."}
+      ],
+      "message": "what about for 5?",
+      "route": "recommendation"
+    },
+    {
+      "id": "rec-answer-players",
+      "before": [
+        {"role": "user", "text": "Suggest a game for tonight"},
+        {"role": "assistant", "text": "How many people will play?"}
+      ],
+      "message": "4",
+      "route": "recommendation"
+    },
+    {
+      "id": "rec-players-dont-matter",
+      "before": [
+        {"role": "user", "text": "Suggest a game for tonight"},
+        {"role": "assistant", "text": "How many people will play?"}
+      ],
+      "message": "It doesn't matter",
+      "route": "recommendation"
+    },
+    {
+      "id": "rec-after-rules",
+      "before": [
+        {"role": "user", "text": "Can I trade on another player's turn in Catan?"},
+        {"role": "assistant", "text": "No: you can only trade on your own turn [Catan p. 7]."}
+      ],
+      "message": "Can you recommend something similar but cooperative?",
+      "route": "recommendation"
+    },
+    {
+      "id": "rec-instead-of-expansions",
+      "before": [
+        {"role": "user", "text": "How many points are three octopus cards worth?"},
+        {"role": "assistant", "text": "Which expansions are in play?"}
+      ],
+      "message": "never mind, suggest a game for 2",
+      "route": "recommendation"
+    },
+    {"id": "rec-chat-game", "game": "Catan", "message": "What else in my library plays like this?", "route": "recommendation"},
+    {"id": "other-01", "message": "Hi!", "route": "other"},
+    {"id": "other-02", "message": "What can you do?", "route": "other"},
+    {"id": "other-03", "message": "What's the weather like tomorrow?", "route": "other"},
+    {"id": "other-04", "message": "Write me a poem about dice", "route": "other"},
+    {"id": "other-05", "message": "How do I add a game to my library?", "route": "other"},
+    {"id": "other-06", "message": "Tell me a joke", "route": "other"},
+    {"id": "other-07", "message": "ok", "route": "other"},
+    {"id": "other-08", "message": "Do you remember what we talked about yesterday?", "route": "other"},
+    {
+      "id": "other-thanks",
+      "before": [
+        {"role": "user", "text": "Can I trade on another player's turn in Catan?"},
+        {"role": "assistant", "text": "No: you can only trade on your own turn [Catan p. 7]."}
+      ],
+      "message": "great, thanks!",
+      "route": "other"
+    },
+    {
+      "id": "other-after-recommendation",
+      "before": [
+        {"role": "user", "text": "Recommend a game for 3"},
+        {"role": "assistant", "text": "Power Grid fits 3 players, with plenty of strategy. Catan works well for 3 too."}
+      ],
+      "message": "Cool, I'll try Power Grid. Have a good night!",
+      "route": "other"
+    },
+    {"id": "other-chat-game", "game": "Catan", "message": "Hi! What can you help me with?", "route": "other"}
+  ]
+}

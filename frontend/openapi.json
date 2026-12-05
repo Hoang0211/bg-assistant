@@ -559,6 +559,328 @@
           }
         }
       }
+    },
+    "/api/chat": {
+      "get": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "List Conversations",
+        "description": "Return the conversations, the most recently used first.",
+        "operationId": "list_conversations_api_chat_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ConversationRead"
+                  },
+                  "type": "array",
+                  "title": "Response List Conversations Api Chat Get"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Create Conversation",
+        "description": "Start a conversation titled from its first message, about a game if one is given. Only\nthe most recently used conversations are kept, so this may delete the least recently used.",
+        "operationId": "create_conversation_api_chat_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConversationCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/{conversation_id}": {
+      "get": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Get Conversation",
+        "description": "Return the conversation with its messages, its game and the question it waits on.",
+        "operationId": "get_conversation_api_chat__conversation_id__get",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Rename Conversation",
+        "description": "Rename the conversation; it keeps its place in the list.",
+        "operationId": "rename_conversation_api_chat__conversation_id__patch",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConversationUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Delete Conversation",
+        "description": "Delete the conversation and its messages.",
+        "operationId": "delete_conversation_api_chat__conversation_id__delete",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/{conversation_id}/messages": {
+      "post": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Send Message",
+        "description": "Send a message, or the answer to the question the conversation waits on, and stream the\nreply as server-sent events, each a JSON event with a `type`. The stream ends with `done`, or\n`error` when the run failed; one that ends with neither was cut off.",
+        "operationId": "send_message_api_chat__conversation_id__messages_post",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MessageSend"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/event-stream": {
+                "itemSchema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "string",
+                      "contentMediaType": "application/json",
+                      "contentSchema": {
+                        "$ref": "#/components/schemas/ChatEvent"
+                      }
+                    },
+                    "event": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "retry": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/{conversation_id}/scope": {
+      "patch": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Set Scope",
+        "description": "Set the game the conversation's rules questions are about, and its expansions in play; a\nnull game clears it. Refused while the conversation waits on a question.",
+        "operationId": "set_scope_api_chat__conversation_id__scope_patch",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatScope"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatScope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -576,6 +898,461 @@
           "file"
         ],
         "title": "Body_add_rulebook_api_games__game_id__rulebooks_post"
+      },
+      "ChatEvent": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/RouteEvent"
+          },
+          {
+            "$ref": "#/components/schemas/TokenEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ToolCallEvent"
+          },
+          {
+            "$ref": "#/components/schemas/CitationsEvent"
+          },
+          {
+            "$ref": "#/components/schemas/RecommendationsEvent"
+          },
+          {
+            "$ref": "#/components/schemas/WebSourcesEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ClarificationEvent"
+          },
+          {
+            "$ref": "#/components/schemas/DoneEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ErrorEvent"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "citations": "#/components/schemas/CitationsEvent",
+            "clarification": "#/components/schemas/ClarificationEvent",
+            "done": "#/components/schemas/DoneEvent",
+            "error": "#/components/schemas/ErrorEvent",
+            "recommendations": "#/components/schemas/RecommendationsEvent",
+            "route": "#/components/schemas/RouteEvent",
+            "token": "#/components/schemas/TokenEvent",
+            "tool_call": "#/components/schemas/ToolCallEvent",
+            "web_sources": "#/components/schemas/WebSourcesEvent"
+          }
+        }
+      },
+      "ChatScope": {
+        "properties": {
+          "game_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Game Id",
+            "description": "A base game, or an expansion whose base game isn't in the library; null for none, so the assistant asks which game when it needs one."
+          },
+          "expansion_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Expansion Ids",
+            "description": "Expansions of that game.",
+            "default": []
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ChatScope",
+        "description": "The game a conversation's rules questions are about, and its expansions in play."
+      },
+      "Citation": {
+        "properties": {
+          "chunk_id": {
+            "type": "integer",
+            "title": "Chunk Id"
+          },
+          "rulebook_id": {
+            "type": "integer",
+            "title": "Rulebook Id"
+          },
+          "game_name": {
+            "type": "string",
+            "title": "Game Name"
+          },
+          "section_path": {
+            "type": "string",
+            "title": "Section Path"
+          },
+          "page_start": {
+            "type": "integer",
+            "title": "Page Start"
+          },
+          "page_end": {
+            "type": "integer",
+            "title": "Page End"
+          }
+        },
+        "type": "object",
+        "required": [
+          "chunk_id",
+          "rulebook_id",
+          "game_name",
+          "section_path",
+          "page_start",
+          "page_end"
+        ],
+        "title": "Citation",
+        "description": "An excerpt a rules answer may cite, kept with its search's tool message, so each answer's\n\"[Catan p. 12]\" can open the right rulebook at that page."
+      },
+      "CitationsEvent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "citations",
+            "title": "Type",
+            "default": "citations"
+          },
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/Citation"
+            },
+            "type": "array",
+            "title": "Citations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "citations"
+        ],
+        "title": "CitationsEvent",
+        "description": "The excerpts a search found, which the answer's \"[Catan p. 12]\" point to."
+      },
+      "ClarificationEvent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "clarification",
+            "title": "Type",
+            "default": "clarification"
+          },
+          "question": {
+            "type": "string",
+            "title": "Question"
+          },
+          "options": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Options"
+          },
+          "multiple": {
+            "type": "boolean",
+            "title": "Multiple"
+          }
+        },
+        "type": "object",
+        "required": [
+          "question",
+          "options",
+          "multiple"
+        ],
+        "title": "ClarificationEvent",
+        "description": "A question the run stopped on; the answer resumes it."
+      },
+      "ConversationCreate": {
+        "properties": {
+          "game_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Game Id",
+            "description": "A base game, or an expansion whose base game isn't in the library; null for none, so the assistant asks which game when it needs one."
+          },
+          "expansion_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Expansion Ids",
+            "description": "Expansions of that game.",
+            "default": []
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Message",
+            "description": "The first message, which titles the conversation; send it to the conversation's messages next."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "title": "ConversationCreate",
+        "description": "Body for starting a conversation, when its first message is sent."
+      },
+      "ConversationDetail": {
+        "properties": {
+          "game_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Game Id",
+            "description": "A base game, or an expansion whose base game isn't in the library; null for none, so the assistant asks which game when it needs one."
+          },
+          "expansion_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Expansion Ids",
+            "description": "Expansions of that game.",
+            "default": []
+          },
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At",
+            "description": "When a message was last sent."
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryMessage"
+            },
+            "type": "array",
+            "title": "Messages"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClarificationEvent"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The question the last reply asked, while it's unanswered; the next message answers it."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "updated_at",
+          "messages",
+          "question"
+        ],
+        "title": "ConversationDetail",
+        "description": "A conversation opened again: its messages and the question it waits on."
+      },
+      "ConversationRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At",
+            "description": "When a message was last sent."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "updated_at"
+        ],
+        "title": "ConversationRead",
+        "description": "A conversation as the sidebar lists it."
+      },
+      "ConversationUpdate": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "title": "ConversationUpdate",
+        "description": "Body for renaming a conversation."
+      },
+      "DoneEvent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "done",
+            "title": "Type",
+            "default": "done"
+          }
+        },
+        "type": "object",
+        "title": "DoneEvent",
+        "description": "The run ended, with an answer or a question; a stream that ends with neither this nor an\nerror was cut off."
+      },
+      "ErrorEvent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "error",
+            "title": "Type",
+            "default": "error"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "title": "ErrorEvent",
+        "description": "The run failed and the stream ends; the message says what the user can do."
+      },
+      "GameCard": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "is_expansion": {
+            "type": "boolean",
+            "title": "Is Expansion"
+          },
+          "min_players": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Players"
+          },
+          "max_players": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Players"
+          },
+          "min_play_time_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Play Time Minutes"
+          },
+          "max_play_time_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Play Time Minutes"
+          },
+          "min_age": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Age"
+          },
+          "genres": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Genres"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "is_expansion",
+          "min_players",
+          "max_players",
+          "min_play_time_minutes",
+          "max_play_time_minutes",
+          "min_age",
+          "genres",
+          "description"
+        ],
+        "title": "GameCard",
+        "description": "A recommended game: what the answer explains and the UI shows as a card."
       },
       "GameCreate": {
         "properties": {
@@ -1069,6 +1846,71 @@
         "title": "HealthResponse",
         "description": "Result of the API health check."
       },
+      "HistoryMessage": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "user",
+              "assistant"
+            ],
+            "title": "Role"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/Citation"
+            },
+            "type": "array",
+            "title": "Citations",
+            "default": []
+          },
+          "web_sources": {
+            "items": {
+              "$ref": "#/components/schemas/WebPage"
+            },
+            "type": "array",
+            "title": "Web Sources",
+            "default": []
+          },
+          "recommendations": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecommendationResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "role",
+          "text"
+        ],
+        "title": "HistoryMessage",
+        "description": "One message of the chat; only an assistant's has citations, web pages or game cards."
+      },
+      "MessageSend": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Text"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "MessageSend",
+        "description": "Body for sending a message, or the answer to the question the conversation waits on."
+      },
       "ParseReportRead": {
         "properties": {
           "chunk_count": {
@@ -1090,6 +1932,104 @@
         ],
         "title": "ParseReportRead",
         "description": "How well a rulebook parsed; the UI shows warnings for the listed pages."
+      },
+      "RecommendationResult": {
+        "properties": {
+          "games": {
+            "items": {
+              "$ref": "#/components/schemas/GameCard"
+            },
+            "type": "array",
+            "title": "Games"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "relaxed": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "max_play_time",
+                "genres"
+              ]
+            },
+            "type": "array",
+            "title": "Relaxed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "games",
+          "total",
+          "relaxed"
+        ],
+        "title": "RecommendationResult"
+      },
+      "RecommendationsEvent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "recommendations",
+            "title": "Type",
+            "default": "recommendations"
+          },
+          "games": {
+            "items": {
+              "$ref": "#/components/schemas/GameCard"
+            },
+            "type": "array",
+            "title": "Games"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "relaxed": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "max_play_time",
+                "genres"
+              ]
+            },
+            "type": "array",
+            "title": "Relaxed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "games",
+          "total",
+          "relaxed"
+        ],
+        "title": "RecommendationsEvent",
+        "description": "The games a recommendation search found, best first."
+      },
+      "RouteEvent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "route",
+            "title": "Type",
+            "default": "route"
+          },
+          "route": {
+            "type": "string",
+            "enum": [
+              "recommendation",
+              "rules_question",
+              "other"
+            ],
+            "title": "Route"
+          }
+        },
+        "type": "object",
+        "required": [
+          "route"
+        ],
+        "title": "RouteEvent",
+        "description": "Which path the user's message took."
       },
       "RulebookRead": {
         "properties": {
@@ -1207,6 +2147,52 @@
         "title": "RulebookUpdate",
         "description": "Body for renaming a rulebook or moving it to another game; send only what changes."
       },
+      "TokenEvent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "token",
+            "title": "Type",
+            "default": "token"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "TokenEvent",
+        "description": "A piece of a reply's text, as it's written."
+      },
+      "ToolCallEvent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "tool_call",
+            "title": "Type",
+            "default": "tool_call"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "args": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Args"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "args"
+        ],
+        "title": "ToolCallEvent",
+        "description": "The rules agent is looking something up: a game by its name, or the rules."
+      },
       "ValidationError": {
         "properties": {
           "loc": {
@@ -1246,6 +2232,48 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "WebPage": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "url"
+        ],
+        "title": "WebPage",
+        "description": "A page a web answer cites, kept with its message, so the UI can link to it."
+      },
+      "WebSourcesEvent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "web_sources",
+            "title": "Type",
+            "default": "web_sources"
+          },
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/WebPage"
+            },
+            "type": "array",
+            "title": "Pages"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pages"
+        ],
+        "title": "WebSourcesEvent",
+        "description": "The pages a web answer cites."
       }
     }
   }
