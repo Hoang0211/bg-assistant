@@ -8,6 +8,7 @@ dependencies = [
     "fastapi>=0.156.2",
     "langgraph>=1.2.24",
     "langgraph-checkpoint-postgres>=3.2.1",
+    "langsmith>=0.16.0",
     "openai>=3.52.0",
     "pgvector>=0.5.1",
     "psycopg-pool>=3.3.3",

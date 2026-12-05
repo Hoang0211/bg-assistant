@@ -56,6 +56,7 @@ from app.ingestion.pipeline import ingest_rulebook
 from app.llm.base import create_llm_provider
 from app.log_setup import configure_logging
 from app.services.conversations import ConversationNotFoundError
+from app.tracing import configure_tracing
 
 
 async def reindex(
@@ -360,6 +361,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     configure_logging()
     args = _parser().parse_args(argv)
     settings = get_settings()
+    configure_tracing(settings)
     # Async psycopg on Windows needs the selector event loop.
     loop_factory = asyncio.SelectorEventLoop if sys.platform == "win32" else None
     if args.command == "reindex":

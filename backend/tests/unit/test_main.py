@@ -7,9 +7,19 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
 from app import main
 from app.api.deps import get_chat_context
-from app.config import Settings
+from app.config import Settings, get_settings
 from app.ingestion.parsers import LlmParser
 from app.llm.fake import FakeLLMProvider
+
+
+async def test_lifespan_configures_tracing_from_the_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    configured: list[Settings] = []
+    monkeypatch.setattr(main, "configure_tracing", configured.append)
+
+    async with main.app.router.lifespan_context(main.app):
+        assert configured == [get_settings()]
 
 
 async def test_lifespan_builds_the_chat_graph_on_a_pool_it_closes_at_shutdown() -> None:

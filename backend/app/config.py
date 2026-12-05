@@ -81,6 +81,12 @@ class Settings(BaseSettings):
     llm_provider: Literal["openai", "fake"] = "openai"
     openai_api_key: SecretStr = SecretStr("")  # set in .env only
 
+    # LangSmith tracing of each chat run, LLM call and search: on only when switched on in .env
+    # with a key there, since the traces (messages, rulebook excerpts, answers) leave the machine.
+    langsmith_tracing: bool = False
+    langsmith_api_key: SecretStr = SecretStr("")  # set in .env only
+    langsmith_project: str = "bg-assistant"
+
     # Seconds before a request to the LLM is given up and retried.
     llm_timeout_seconds: float = 120
 

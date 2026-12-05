@@ -19,6 +19,7 @@ from app.ingestion.embedder import BgeEmbedder, LazyEmbedder
 from app.ingestion.jobs import IngestionWorker
 from app.ingestion.parsers import LlmParser
 from app.log_setup import configure_logging
+from app.tracing import configure_tracing
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +29,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """Run startup work before the app serves requests, and cleanup after it stops."""
     configure_logging()
     settings = get_settings()
+    configure_tracing(settings)
     settings.upload_dir.mkdir(parents=True, exist_ok=True)
 
     app.state.engine = create_db_engine(settings)

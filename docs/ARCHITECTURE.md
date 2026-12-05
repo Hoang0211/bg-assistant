@@ -32,7 +32,7 @@ There is no authentication: it's a single-user app that runs on one machine.
 | Chat orchestration | LangGraph `StateGraph` + `langgraph-checkpoint-postgres` (`AsyncPostgresSaver`) | The graph holds the router, both paths and the agent loop. The checkpointer saves each conversation's state in Postgres (`thread_id` = conversation ID), through a connection pool that connects only when a chat needs one and checks each connection before use, so a restarted database doesn't break every chat. `interrupt()` pauses for clarification questions and `Command(resume=…)` continues. Nodes call our `LLMProvider` instead of LangChain model wrappers, so the fake provider drives the tests. The state's messages are LangChain's message types, which LangGraph's `add_messages` expects; the provider turns them into the Responses API's input |
 | Streaming | SSE with FastAPI's `EventSourceResponse`, fed by `graph.astream(stream_mode=["updates", "custom"])` | Tokens are emitted from our provider through the node's `runtime.stream_writer` (LangGraph's `"messages"` mode only works with LangChain chat models). Node updates become the structured events. FastAPI sends a keep-alive comment when the stream is idle for 15 s, and publishes the events' schema as one union, `ChatEvent`, so the frontend's types are generated from it |
 | Background jobs | An in-process asyncio worker, with job status in the database | Enough for a local app; no Redis |
-| Observability | LangSmith (the `langsmith` SDK, without LangChain) | LangGraph traces every graph run and node; `wrap_openai` adds each LLM call; `@traceable` covers retrieval stages and ingestion. Optional: on only when `LANGSMITH_TRACING=true` and `LANGSMITH_API_KEY` are set |
+| Observability | LangSmith (the `langsmith` SDK, without LangChain) | LangGraph traces every graph run and node with its input and output, so the `tools` node shows each search's query and excerpts; `wrap_openai` adds each LLM call with its tokens and cost, streamed ones included, and a rulebook's page parses as one LLM run each. Off unless `LANGSMITH_TRACING=true` and `LANGSMITH_API_KEY` are set in `.env`, since the traces hold the messages, excerpts and answers and leave the machine; `tracing.py` copies them into the environment at startup, because LangSmith reads only environment variables |
 | Tooling | Ruff, mypy (strict); ESLint, Prettier; pre-commit; `just` | |
 | Testing | pytest (+ testcontainers, httpx); Vitest + React Testing Library + MSW; Storybook interaction and a11y tests; Playwright | |
 | Delivery | Docker Compose; GitHub Actions | |
@@ -46,7 +46,7 @@ bg-assistant/
 │  ├─ app/
 │  │  ├─ main.py, config.py (pydantic-settings), export_openapi.py
 │  │  ├─ cli.py           reindex, eval-ingest, the eval commands and chat, for using the engine from a terminal
-│  │  ├─ tracing.py       LangSmith setup: wrapped OpenAI client, run metadata helpers
+│  │  ├─ tracing.py       LangSmith setup: turns tracing on from the settings, wraps the OpenAI client
 │  │  ├─ errors.py        error kinds the services raise (NotFoundError, RuleViolationError, TooLargeError), free of HTTP
 │  │  ├─ api/             health.py, games.py, rulebooks.py, chat.py, deps.py,
 │  │  │                   error_handlers.py (maps each error kind to one status: 404, 413, 422)
@@ -227,7 +227,7 @@ The `rules_agent` node calls `chat_model` with four tools. Conditional edges sen
 
 - Prompts are laid out for OpenAI's automatic prompt caching: the system prompt and tool definitions come first and never change between calls, and the conversation is append-only. History is never trimmed or rewritten, so the full context is kept and every resent part is billed at the cached-input rate.
 - Real cost per trace is checked in LangSmith, and a spending limit is set in the OpenAI dashboard.
-- LangSmith runs are tagged with the route, game ID and conversation ID (used as LangSmith's thread), so each chat message is one trace tree.
+- Each chat message is one trace, grouped by conversation: LangGraph puts the checkpointer's `thread_id` (the conversation ID) in each run's metadata, which LangSmith uses for its threads. The route is the router node's output, and the game is in the run's input.
 
 ## Evaluation
 

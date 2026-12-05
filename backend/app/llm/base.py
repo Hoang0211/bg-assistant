@@ -149,10 +149,11 @@ def create_llm_provider(settings: Settings) -> LLMProvider:
     from openai import AsyncOpenAI
 
     from app.llm.openai import OpenAIProvider
+    from app.tracing import trace_openai
 
     client = AsyncOpenAI(
         api_key=api_key,
         max_retries=settings.llm_max_retries,
         timeout=settings.llm_timeout_seconds,
     )
-    return OpenAIProvider(client)
+    return OpenAIProvider(trace_openai(client))

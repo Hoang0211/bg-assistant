@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app import cli
 from app.chat.nodes.router import RouteChoice
 from app.cli import _eval_settings, _parser, reindex
-from app.config import Settings
+from app.config import Settings, get_settings
 from app.db.models import Chunk, Game, Rulebook, RulebookStatus
 from app.ingestion.elements import Element, ElementKind
 from app.ingestion.embedder import FakeEmbedder
@@ -295,6 +295,20 @@ def test_main_ends_the_chat_quietly_on_ctrl_c_during_a_reply(
 
     assert cli.main(["chat"]) == 0
     assert capsys.readouterr().out == "\n"
+
+
+def test_main_configures_tracing_from_the_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    configured: list[Settings] = []
+
+    async def chat(settings: Settings, conversation_id: int | None) -> int:
+        return 0
+
+    monkeypatch.setattr(cli, "configure_tracing", configured.append)
+    monkeypatch.setattr(cli, "_chat", chat)
+
+    cli.main(["chat"])
+
+    assert configured == [get_settings()]
 
 
 def test_cli_runs_as_a_module() -> None:

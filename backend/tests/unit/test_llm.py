@@ -15,6 +15,7 @@ from langchain_core.messages import (
 from openai import AsyncOpenAI, BadRequestError, omit
 from pydantic import BaseModel, SecretStr, ValidationError
 
+from app import tracing
 from app.config import Settings
 from app.llm.base import (
     ChatReply,
@@ -167,6 +168,22 @@ def test_create_llm_provider_gives_the_openai_client_the_timeout_and_retries() -
 
     assert isinstance(provider, OpenAIProvider)
     assert (provider._client.max_retries, provider._client.timeout) == (5, 30)
+
+
+def test_create_llm_provider_traces_the_openai_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    traced: list[AsyncOpenAI] = []
+
+    def trace(client: AsyncOpenAI) -> AsyncOpenAI:
+        traced.append(client)
+        return client
+
+    monkeypatch.setattr(tracing, "trace_openai", trace)
+    settings = Settings(llm_provider="openai", openai_api_key=SecretStr("sk-test"))
+
+    provider = create_llm_provider(settings)
+
+    assert isinstance(provider, OpenAIProvider)
+    assert traced == [provider._client]
 
 
 def test_create_llm_provider_refuses_openai_without_a_key() -> None:
