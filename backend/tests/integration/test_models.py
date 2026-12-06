@@ -5,7 +5,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Chunk, ChunkType, Game, Rulebook, RulebookStatus
+from app.db.models import Chunk, ChunkType, Conversation, Game, Rulebook, RulebookStatus
 
 
 def make_rulebook(game_id: int, sha256: str = "a" * 64) -> Rulebook:
@@ -257,3 +257,12 @@ async def test_deleting_a_rulebook_deletes_its_chunks(
 
     remaining = await db_session.scalars(select(Chunk.id).where(Chunk.id.in_(chunk_ids)))
     assert list(remaining) == []
+
+
+async def test_new_conversation_gets_database_timestamps(db_session: AsyncSession) -> None:
+    conversation = Conversation(title="Where does the robber start?")
+    db_session.add(conversation)
+    await db_session.flush()
+
+    assert conversation.created_at is not None
+    assert conversation.updated_at is not None

@@ -164,6 +164,102 @@ export interface paths {
         patch: operations["update_rulebook_api_rulebooks__rulebook_id__patch"];
         trace?: never;
     };
+    "/api/chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Conversations
+         * @description Return the conversations, the most recently used first.
+         */
+        get: operations["list_conversations_api_chat_get"];
+        put?: never;
+        /**
+         * Create Conversation
+         * @description Start a conversation titled from its first message, about a game if one is given. Only
+         *     the most recently used conversations are kept, so this may delete the least recently used.
+         */
+        post: operations["create_conversation_api_chat_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chat/{conversation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Conversation
+         * @description Return the conversation with its messages, its game and the question it waits on.
+         */
+        get: operations["get_conversation_api_chat__conversation_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Conversation
+         * @description Delete the conversation and its messages.
+         */
+        delete: operations["delete_conversation_api_chat__conversation_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Rename Conversation
+         * @description Rename the conversation; it keeps its place in the list.
+         */
+        patch: operations["rename_conversation_api_chat__conversation_id__patch"];
+        trace?: never;
+    };
+    "/api/chat/{conversation_id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Message
+         * @description Send a message, or the answer to the question the conversation waits on, and stream the
+         *     reply as server-sent events, each a JSON event with a `type`. The stream ends with `done`, or
+         *     `error` when the run failed; one that ends with neither was cut off.
+         */
+        post: operations["send_message_api_chat__conversation_id__messages_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chat/{conversation_id}/scope": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Set Scope
+         * @description Set the game the conversation's rules questions are about, and its expansions in play; a
+         *     null game clears it. Refused while the conversation waits on a question.
+         */
+        patch: operations["set_scope_api_chat__conversation_id__scope_patch"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -172,6 +268,201 @@ export interface components {
         Body_add_rulebook_api_games__game_id__rulebooks_post: {
             /** File */
             file: string;
+        };
+        ChatEvent: components["schemas"]["RouteEvent"] | components["schemas"]["TokenEvent"] | components["schemas"]["ToolCallEvent"] | components["schemas"]["CitationsEvent"] | components["schemas"]["RecommendationsEvent"] | components["schemas"]["WebSourcesEvent"] | components["schemas"]["ClarificationEvent"] | components["schemas"]["DoneEvent"] | components["schemas"]["ErrorEvent"];
+        /**
+         * ChatScope
+         * @description The game a conversation's rules questions are about, and its expansions in play.
+         */
+        ChatScope: {
+            /**
+             * Game Id
+             * @description A base game, or an expansion whose base game isn't in the library; null for none, so the assistant asks which game when it needs one.
+             */
+            game_id?: number | null;
+            /**
+             * Expansion Ids
+             * @description Expansions of that game.
+             * @default []
+             */
+            expansion_ids: number[];
+        };
+        /**
+         * Citation
+         * @description An excerpt a rules answer may cite, kept with its search's tool message, so each answer's
+         *     "[Catan p. 12]" can open the right rulebook at that page.
+         */
+        Citation: {
+            /** Chunk Id */
+            chunk_id: number;
+            /** Rulebook Id */
+            rulebook_id: number;
+            /** Game Name */
+            game_name: string;
+            /** Section Path */
+            section_path: string;
+            /** Page Start */
+            page_start: number;
+            /** Page End */
+            page_end: number;
+        };
+        /**
+         * CitationsEvent
+         * @description The excerpts a search found, which the answer's "[Catan p. 12]" point to.
+         */
+        CitationsEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "citations";
+            /** Citations */
+            citations: components["schemas"]["Citation"][];
+        };
+        /**
+         * ClarificationEvent
+         * @description A question the run stopped on; the answer resumes it.
+         */
+        ClarificationEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "clarification";
+            /** Question */
+            question: string;
+            /** Options */
+            options: string[];
+            /** Multiple */
+            multiple: boolean;
+        };
+        /**
+         * ConversationCreate
+         * @description Body for starting a conversation, when its first message is sent.
+         */
+        ConversationCreate: {
+            /**
+             * Game Id
+             * @description A base game, or an expansion whose base game isn't in the library; null for none, so the assistant asks which game when it needs one.
+             */
+            game_id?: number | null;
+            /**
+             * Expansion Ids
+             * @description Expansions of that game.
+             * @default []
+             */
+            expansion_ids: number[];
+            /**
+             * Message
+             * @description The first message, which titles the conversation; send it to the conversation's messages next.
+             */
+            message: string;
+        };
+        /**
+         * ConversationDetail
+         * @description A conversation opened again: its messages and the question it waits on.
+         */
+        ConversationDetail: {
+            /**
+             * Game Id
+             * @description A base game, or an expansion whose base game isn't in the library; null for none, so the assistant asks which game when it needs one.
+             */
+            game_id?: number | null;
+            /**
+             * Expansion Ids
+             * @description Expansions of that game.
+             * @default []
+             */
+            expansion_ids: number[];
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             * @description When a message was last sent.
+             */
+            updated_at: string;
+            /** Messages */
+            messages: components["schemas"]["HistoryMessage"][];
+            /** @description The question the last reply asked, while it's unanswered; the next message answers it. */
+            question: components["schemas"]["ClarificationEvent"] | null;
+        };
+        /**
+         * ConversationRead
+         * @description A conversation as the sidebar lists it.
+         */
+        ConversationRead: {
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             * @description When a message was last sent.
+             */
+            updated_at: string;
+        };
+        /**
+         * ConversationUpdate
+         * @description Body for renaming a conversation.
+         */
+        ConversationUpdate: {
+            /** Title */
+            title: string;
+        };
+        /**
+         * DoneEvent
+         * @description The run ended, with an answer or a question; a stream that ends with neither this nor an
+         *     error was cut off.
+         */
+        DoneEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "done";
+        };
+        /**
+         * ErrorEvent
+         * @description The run failed and the stream ends; the message says what the user can do.
+         */
+        ErrorEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "error";
+            /** Message */
+            message: string;
+        };
+        /**
+         * GameCard
+         * @description A recommended game: what the answer explains and the UI shows as a card.
+         */
+        GameCard: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Is Expansion */
+            is_expansion: boolean;
+            /** Min Players */
+            min_players: number | null;
+            /** Max Players */
+            max_players: number | null;
+            /** Min Play Time Minutes */
+            min_play_time_minutes: number | null;
+            /** Max Play Time Minutes */
+            max_play_time_minutes: number | null;
+            /** Min Age */
+            min_age: number | null;
+            /** Genres */
+            genres: string[];
+            /** Description */
+            description: string | null;
         };
         /**
          * GameCreate
@@ -315,6 +606,38 @@ export interface components {
             database: "ok" | "unreachable";
         };
         /**
+         * HistoryMessage
+         * @description One message of the chat; only an assistant's has citations, web pages or game cards.
+         */
+        HistoryMessage: {
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "user" | "assistant";
+            /** Text */
+            text: string;
+            /**
+             * Citations
+             * @default []
+             */
+            citations: components["schemas"]["Citation"][];
+            /**
+             * Web Sources
+             * @default []
+             */
+            web_sources: components["schemas"]["WebPage"][];
+            recommendations?: components["schemas"]["RecommendationResult"] | null;
+        };
+        /**
+         * MessageSend
+         * @description Body for sending a message, or the answer to the question the conversation waits on.
+         */
+        MessageSend: {
+            /** Text */
+            text: string;
+        };
+        /**
          * ParseReportRead
          * @description How well a rulebook parsed; the UI shows warnings for the listed pages.
          */
@@ -323,6 +646,48 @@ export interface components {
             chunk_count: number;
             /** Empty Pages */
             empty_pages: number[];
+        };
+        /** RecommendationResult */
+        RecommendationResult: {
+            /** Games */
+            games: components["schemas"]["GameCard"][];
+            /** Total */
+            total: number;
+            /** Relaxed */
+            relaxed: ("max_play_time" | "genres")[];
+        };
+        /**
+         * RecommendationsEvent
+         * @description The games a recommendation search found, best first.
+         */
+        RecommendationsEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "recommendations";
+            /** Games */
+            games: components["schemas"]["GameCard"][];
+            /** Total */
+            total: number;
+            /** Relaxed */
+            relaxed: ("max_play_time" | "genres")[];
+        };
+        /**
+         * RouteEvent
+         * @description Which path the user's message took.
+         */
+        RouteEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "route";
+            /**
+             * Route
+             * @enum {string}
+             */
+            route: "recommendation" | "rules_question" | "other";
         };
         /**
          * RulebookRead
@@ -370,6 +735,36 @@ export interface components {
             /** Filename */
             filename?: string | null;
         };
+        /**
+         * TokenEvent
+         * @description A piece of a reply's text, as it's written.
+         */
+        TokenEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "token";
+            /** Text */
+            text: string;
+        };
+        /**
+         * ToolCallEvent
+         * @description The rules agent is looking something up: a game by its name, or the rules.
+         */
+        ToolCallEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "tool_call";
+            /** Name */
+            name: string;
+            /** Args */
+            args: {
+                [key: string]: unknown;
+            };
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -382,6 +777,29 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /**
+         * WebPage
+         * @description A page a web answer cites, kept with its message, so the UI can link to it.
+         */
+        WebPage: {
+            /** Title */
+            title: string;
+            /** Url */
+            url: string;
+        };
+        /**
+         * WebSourcesEvent
+         * @description The pages a web answer cites.
+         */
+        WebSourcesEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "web_sources";
+            /** Pages */
+            pages: components["schemas"]["WebPage"][];
         };
     };
     responses: never;
@@ -753,6 +1171,224 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RulebookRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_conversations_api_chat_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationRead"][];
+                };
+            };
+        };
+    };
+    create_conversation_api_chat_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_conversation_api_chat__conversation_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_conversation_api_chat__conversation_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rename_conversation_api_chat__conversation_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_message_api_chat__conversation_id__messages_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MessageSend"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_scope_api_chat__conversation_id__scope_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatScope"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatScope"];
                 };
             };
             /** @description Validation Error */

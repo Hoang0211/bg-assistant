@@ -1,13 +1,12 @@
 import asyncio
 import logging
-from collections.abc import Callable
 from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.db.models import Rulebook, RulebookStatus
-from app.ingestion.embedder import Embedder
+from app.ingestion.embedder import LazyEmbedder
 from app.ingestion.parsers import RulebookParser
 from app.ingestion.pipeline import ingest_rulebook, mark_failed
 
@@ -22,14 +21,12 @@ class IngestionWorker:
         sessionmaker: async_sessionmaker[AsyncSession],
         upload_dir: Path,
         parser: RulebookParser,
-        make_embedder: Callable[[], Embedder],
+        embedder: LazyEmbedder,
     ) -> None:
         self._sessionmaker = sessionmaker
         self._upload_dir = upload_dir
         self._parser = parser
-        self._make_embedder = make_embedder
-        # Created on the first job, so starting the app doesn't wait for the model to load.
-        self._embedder: Embedder | None = None
+        self._embedder = embedder
         self._queue: asyncio.Queue[int] = asyncio.Queue()
 
     def enqueue(self, rulebook_id: int) -> None:
@@ -63,13 +60,13 @@ class IngestionWorker:
 
     async def _ingest(self, rulebook_id: int) -> None:
         async with self._sessionmaker() as session:
-            if self._embedder is None:
-                logger.info("loading the embedding model")
-                try:
-                    self._embedder = await asyncio.to_thread(self._make_embedder)
-                except Exception as error:
-                    await mark_failed(session, rulebook_id, error)
-                    raise
+            # Loaded before the parse, so a model that can't load fails the rulebook before its
+            # pages are paid for.
+            try:
+                await asyncio.to_thread(self._embedder.load)
+            except Exception as error:
+                await mark_failed(session, rulebook_id, error)
+                raise
             await ingest_rulebook(
                 session, rulebook_id, self._upload_dir, self._parser, self._embedder
             )

@@ -1,15 +1,23 @@
-"""Engine commands for the terminal: reindex, eval-ingest, eval, eval-text and eval-answers."""
+"""Engine commands for the terminal: reindex, eval-ingest, eval, eval-text, eval-answers,
+eval-routing, eval-chat and chat."""
 
 import argparse
 import asyncio
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.chat.checkpointer import create_checkpoint_pool
+from app.chat.graph import build_graph
+from app.chat.state import ChatContext
+from app.chat.terminal import chat
 from app.config import Settings, get_settings
 from app.db.models import Chunk, Rulebook, RulebookStatus
 from app.db.session import create_db_engine, create_sessionmaker
@@ -19,22 +27,36 @@ from app.evaluation.answers import (
     format_answer_details,
     format_answer_report,
 )
+from app.evaluation.chat import (
+    ChatResult,
+    check_case,
+    format_chat_details,
+    format_chat_report,
+    golden_case,
+    read_scenarios,
+    scenario_case,
+    total_usage,
+)
 from app.evaluation.database import create_database_if_missing, eval_database_url, migrate
 from app.evaluation.library import load_library, read_library
 from app.evaluation.questions import read_questions
 from app.evaluation.report import format_report
 from app.evaluation.retrieval import evaluate_question
+from app.evaluation.routing import format_routing_report, read_routing_messages, route
 from app.evaluation.text_overlap import (
     RulebookOverlap,
     format_text_report,
     least_kept_first,
     rulebook_overlaps,
 )
-from app.ingestion.embedder import BgeEmbedder, Embedder
+from app.evaluation.usage import UsageMeter
+from app.ingestion.embedder import BgeEmbedder, Embedder, LazyEmbedder
 from app.ingestion.parsers import LlmParser, RulebookParser
 from app.ingestion.pipeline import ingest_rulebook
 from app.llm.base import create_llm_provider
 from app.log_setup import configure_logging
+from app.services.conversations import ConversationNotFoundError
+from app.tracing import configure_tracing
 
 
 async def reindex(
@@ -106,6 +128,18 @@ def _parser() -> argparse.ArgumentParser:
     commands.add_parser(
         "eval-answers", help="answer each golden question from its chunks and grade it (paid)"
     )
+    commands.add_parser(
+        "eval-routing", help="route each labelled message with the chat's router (paid)"
+    )
+    commands.add_parser(
+        "eval-chat",
+        help="send each golden question and scenario through the chat, and grade the answers"
+        " (paid)",
+    )
+    chat_parser = commands.add_parser("chat", help="chat with the assistant (paid)")
+    chat_parser.add_argument(
+        "--conversation", type=int, help="continue this conversation instead of starting one"
+    )
     return parser
 
 
@@ -117,16 +151,18 @@ def _eval_settings(settings: Settings) -> Settings:
 
 async def _reindex(settings: Settings, game_id: int | None, reparse: bool) -> int:
     engine = create_db_engine(settings)
+    parser = LlmParser(settings)
     try:
         failed = await reindex(
             create_sessionmaker(engine),
             settings.upload_dir,
-            LlmParser(settings),
+            parser,
             BgeEmbedder(settings.embedding_model),
             game_id,
             reparse,
         )
     finally:
+        await parser.aclose()
         await engine.dispose()
     return 1 if failed else 0
 
@@ -134,6 +170,7 @@ async def _reindex(settings: Settings, game_id: int | None, reparse: bool) -> in
 async def _eval_ingest(settings: Settings, reparse: bool) -> int:
     """Replace the eval database's games with the eval library and ingest its rulebooks."""
     engine = create_db_engine(settings)
+    parser = LlmParser(settings)
     try:
         sessionmaker = create_sessionmaker(engine)
         async with sessionmaker() as session:
@@ -142,11 +179,12 @@ async def _eval_ingest(settings: Settings, reparse: bool) -> int:
         failed = await reindex(
             sessionmaker,
             settings.eval_rulebooks_dir,
-            LlmParser(settings),
+            parser,
             BgeEmbedder(settings.embedding_model),
             reparse=reparse,
         )
     finally:
+        await parser.aclose()
         await engine.dispose()
     return 1 if failed else 0
 
@@ -166,7 +204,7 @@ async def _eval(settings: Settings) -> int:
     try:
         async with create_sessionmaker(engine)() as session:
             results = [
-                await evaluate_question(session, embedder, question, settings.search_results)
+                await evaluate_question(session, embedder, settings, question)
                 for question in questions
             ]
             chunk_count = await session.scalar(select(func.count()).select_from(Chunk))
@@ -223,6 +261,7 @@ async def _eval_answers(settings: Settings) -> int:
                 print(f"{question.id}: {result.verdict}")
                 results.append(result)
     finally:
+        await llm.aclose()
         await engine.dispose()
     now = datetime.now()
     report = format_answer_report(results, settings, now)
@@ -237,14 +276,103 @@ async def _eval_answers(settings: Settings) -> int:
     return 0
 
 
+async def _eval_routing(settings: Settings) -> int:
+    """Route each labelled message and write the report."""
+    messages = read_routing_messages(settings.eval_dir / "routing_messages.json")
+    llm = create_llm_provider(settings)
+    meter = UsageMeter(llm)
+    engine = create_db_engine(settings)
+    # The database gives each message's game its id; the embedder is never used.
+    embedder = LazyEmbedder(partial(BgeEmbedder, settings.embedding_model))
+    context = ChatContext(settings, meter, create_sessionmaker(engine), embedder)
+    try:
+        results = [await route(context, message) for message in messages]
+    finally:
+        await llm.aclose()
+        await engine.dispose()
+    now = datetime.now()
+    _write_report(
+        settings, f"{now:%Y-%m-%d-%H%M}-routing.md", format_routing_report(results, settings, now)
+    )
+    print(f"used {meter.usage.input_tokens} input and {meter.usage.output_tokens} output tokens")
+    return 0
+
+
+async def _eval_chat(settings: Settings) -> int:
+    """Send each golden question and scenario through the chat graph, each in a new conversation
+    kept in memory; write the report and, git-ignored, the answers."""
+    library = read_library(settings.eval_dir / "library.json")
+    questions = read_questions(settings.eval_dir / "golden_questions.json")
+    golden = [golden_case(question, library) for question in questions]
+    scenarios = [
+        scenario_case(s) for s in read_scenarios(settings.eval_dir / "chat_scenarios.json")
+    ]
+    llm = create_llm_provider(settings)
+    engine = create_db_engine(settings)
+    sessionmaker = create_sessionmaker(engine)
+    context = ChatContext(settings, llm, sessionmaker, BgeEmbedder(settings.embedding_model))
+    graph = build_graph(InMemorySaver())
+    results: list[ChatResult] = []
+    try:
+        async with sessionmaker() as session:
+            for case in [*golden, *scenarios]:
+                result = await check_case(session, graph, context, case)
+                print(f"{case.id}: {result.outcome}, {result.verdict or 'not graded'}")
+                results.append(result)
+    finally:
+        await llm.aclose()
+        await engine.dispose()
+    now = datetime.now()
+    report = format_chat_report(results[: len(golden)], results[len(golden) :], settings, now)
+    _write_report(settings, f"{now:%Y-%m-%d-%H%M}-chat.md", report)
+    details = settings.eval_answers_dir / f"{now:%Y-%m-%d-%H%M}-chat.md"
+    details.parent.mkdir(parents=True, exist_ok=True)
+    details.write_text(format_chat_details(results, now), encoding="utf-8")
+    print(f"wrote {details}")
+    usage = total_usage(results)
+    print(f"used {usage.input_tokens} input and {usage.output_tokens} output tokens")
+    return 0
+
+
+async def _chat(
+    settings: Settings, conversation_id: int | None, read: Callable[[str], str] = input
+) -> int:
+    """Chat in the terminal, saving to the dev database as the app does."""
+    engine = create_db_engine(settings)
+    llm = create_llm_provider(settings)
+    sessionmaker = create_sessionmaker(engine)
+    # Loaded on the first search, so a chat that never searches doesn't wait for the model.
+    embedder = LazyEmbedder(partial(BgeEmbedder, settings.embedding_model))
+    context = ChatContext(settings, llm, sessionmaker, embedder)
+    try:
+        async with create_checkpoint_pool(settings) as pool, sessionmaker() as session:
+            graph = build_graph(AsyncPostgresSaver(pool))
+            await chat(session, graph, context, conversation_id, read)
+    except ConversationNotFoundError as error:
+        print(error)
+        return 1
+    finally:
+        await llm.aclose()
+        await engine.dispose()
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     configure_logging()
     args = _parser().parse_args(argv)
     settings = get_settings()
+    configure_tracing(settings)
     # Async psycopg on Windows needs the selector event loop.
     loop_factory = asyncio.SelectorEventLoop if sys.platform == "win32" else None
     if args.command == "reindex":
         return asyncio.run(_reindex(settings, args.game, args.reparse), loop_factory=loop_factory)
+    if args.command == "chat":
+        try:
+            return asyncio.run(_chat(settings, args.conversation), loop_factory=loop_factory)
+        except KeyboardInterrupt:
+            # Ctrl+C during a reply stops it, keeping what the conversation saved before.
+            print()
+            return 0
 
     # The eval commands work on their own database, on the same server.
     eval_settings = _eval_settings(settings)
@@ -259,6 +387,12 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "eval-answers":
         return asyncio.run(_eval_answers(eval_settings), loop_factory=loop_factory)
+
+    if args.command == "eval-routing":
+        return asyncio.run(_eval_routing(eval_settings), loop_factory=loop_factory)
+
+    if args.command == "eval-chat":
+        return asyncio.run(_eval_chat(eval_settings), loop_factory=loop_factory)
 
     return asyncio.run(_eval(eval_settings), loop_factory=loop_factory)
 

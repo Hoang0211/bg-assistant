@@ -57,3 +57,8 @@ class LlmParser:
             self._llm = create_llm_provider(self._settings)
         new_markdown = await parse_pdf_to_markdown(path, page_count, self._llm, self._settings)
         return ParsedRulebook(markdown_to_elements(new_markdown), new_markdown=new_markdown)
+
+    async def aclose(self) -> None:
+        """Close the provider, if there is one; none is created just to be closed."""
+        if self._llm is not None:
+            await self._llm.aclose()

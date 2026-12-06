@@ -3,6 +3,7 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import Settings, get_settings
 from app.db.models import EMBEDDING_DIMENSION, Chunk, ChunkType, Game, Rulebook
 from app.ingestion.embedder import FakeEmbedder
 from app.retrieval.hybrid import SearchResult, full_text_search, hybrid_search, vector_search
@@ -11,6 +12,11 @@ from app.retrieval.hybrid import SearchResult, full_text_search, hybrid_search, 
 def _vector(*values: float) -> list[float]:
     """A vector with the given leading values and zeros after them."""
     return [*values, *[0.0] * (EMBEDDING_DIMENSION - len(values))]
+
+
+def _settings(**changes: int) -> Settings:
+    """The test settings with the given search counts changed."""
+    return get_settings().model_copy(update=changes)
 
 
 async def _add_game(db_session: AsyncSession, name: str, **fields: Any) -> tuple[Game, Rulebook]:
@@ -80,8 +86,9 @@ async def test_vector_search_finds_a_games_chunks_behind_many_closer_ones(
     # of one vector would fill too few of its places to push Catan's chunks out.
     for i in range(50):
         await _add_chunk(db_session, other_rulebook, "Azul", _vector(1, 0, i / 1000))
-    # Rule out every plan but the HNSW index, which would keep only its 40 nearest neighbours,
-    # all of them Azul's, and then drop them as another game's.
+    # There's no vector index, but if an HNSW one is ever added, this rules out every plan but
+    # it: it would keep only its 40 nearest neighbours, all of them Azul's, then drop them as
+    # another game's.
     for setting in ("enable_seqscan", "enable_bitmapscan", "enable_sort"):
         await db_session.execute(text(f"SET LOCAL {setting} = off"))
 
@@ -146,7 +153,9 @@ async def test_hybrid_search_returns_fused_chunks_with_their_games_current_name(
     base.name = "Catan (renamed)"
     await db_session.flush()
 
-    results = await hybrid_search(db_session, embedder, "ships", [base.id, expansion.id], limit=5)
+    results = await hybrid_search(
+        db_session, embedder, _settings(), "ships", [base.id, expansion.id]
+    )
 
     assert results == [
         SearchResult(
@@ -172,7 +181,7 @@ async def test_hybrid_search_returns_fused_chunks_with_their_games_current_name(
     ]
 
 
-async def test_hybrid_search_returns_only_the_best_chunks_up_to_the_limit(
+async def test_hybrid_search_returns_only_the_best_chunks_up_to_the_settings_count(
     db_session: AsyncSession,
 ) -> None:
     embedder = FakeEmbedder()
@@ -181,6 +190,25 @@ async def test_hybrid_search_returns_only_the_best_chunks_up_to_the_limit(
     best = await _add_chunk(db_session, rulebook, "Ships carry trade.", query_vector)
     await _add_chunk(db_session, rulebook, "Ships sail.", _vector(0, 1))
 
-    results = await hybrid_search(db_session, embedder, "ships", [game.id], limit=1)
+    results = await hybrid_search(
+        db_session, embedder, _settings(search_results=1), "ships", [game.id]
+    )
 
     assert [result.chunk_id for result in results] == [best.id]
+
+
+async def test_hybrid_search_takes_only_the_settings_candidate_counts(
+    db_session: AsyncSession,
+) -> None:
+    embedder = FakeEmbedder()
+    game, rulebook = await _add_game(db_session, "Catan")
+    nearest = await _add_chunk(db_session, rulebook, "Boats.", embedder.embed_query("ships"))
+    await _add_chunk(db_session, rulebook, "Roads.", _vector(0, 1))
+    await _add_chunk(db_session, rulebook, "Ships sail.", _vector(0, 0, 1))
+    # One vector candidate and no full-text ones: the other vector match and the word match
+    # are left out, though the search returns up to 5.
+    settings = _settings(vector_candidates=1, full_text_candidates=0, search_results=5)
+
+    results = await hybrid_search(db_session, embedder, settings, "ships", [game.id])
+
+    assert [result.chunk_id for result in results] == [nearest.id]

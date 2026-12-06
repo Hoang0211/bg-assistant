@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.db.models import Game, Rulebook, RulebookStatus
 from app.ingestion.elements import Element, ElementKind
-from app.ingestion.embedder import FakeEmbedder
+from app.ingestion.embedder import FakeEmbedder, LazyEmbedder
 from app.ingestion.jobs import IngestionWorker
 from app.ingestion.parsers import FakeParser
 from tests.helpers import make_pdf
@@ -57,36 +57,14 @@ async def test_worker_requeues_only_unfinished_rulebooks(
         await _add_rulebook(db_session, tmp_path, name, status)
     parser = FakeParser(ELEMENTS)
 
-    worker = IngestionWorker(sessionmaker, tmp_path, parser, FakeEmbedder)
+    worker = IngestionWorker(sessionmaker, tmp_path, parser, LazyEmbedder(FakeEmbedder))
     await worker.requeue_unfinished()
     await _run_until_idle(worker)
 
     assert [path.name for path, _ in parser.calls] == ["uploaded.pdf", "processing.pdf"]
 
 
-async def test_worker_creates_the_embedder_once(
-    db_session: AsyncSession, sessionmaker: async_sessionmaker[AsyncSession], tmp_path: Path
-) -> None:
-    first = await _add_rulebook(db_session, tmp_path, "first.pdf", RulebookStatus.UPLOADED)
-    second = await _add_rulebook(db_session, tmp_path, "second.pdf", RulebookStatus.UPLOADED)
-    created: list[FakeEmbedder] = []
-
-    def make_embedder() -> FakeEmbedder:
-        embedder = FakeEmbedder()
-        created.append(embedder)
-        return embedder
-
-    worker = IngestionWorker(sessionmaker, tmp_path, FakeParser(ELEMENTS), make_embedder)
-    worker.enqueue(first.id)
-    worker.enqueue(second.id)
-    await _run_until_idle(worker)
-
-    statuses = (await db_session.scalars(select(Rulebook.status).order_by(Rulebook.id))).all()
-    assert statuses == [RulebookStatus.READY, RulebookStatus.READY]
-    assert len(created) == 1
-
-
-async def test_worker_keeps_running_after_a_job_fails(
+async def test_worker_fails_a_rulebook_before_its_parse_when_the_model_cant_load(
     db_session: AsyncSession, sessionmaker: async_sessionmaker[AsyncSession], tmp_path: Path
 ) -> None:
     first = await _add_rulebook(db_session, tmp_path, "first.pdf", RulebookStatus.UPLOADED)
@@ -98,7 +76,8 @@ async def test_worker_keeps_running_after_a_job_fails(
             raise failures.pop()
         return FakeEmbedder()
 
-    worker = IngestionWorker(sessionmaker, tmp_path, FakeParser(ELEMENTS), make_embedder)
+    parser = FakeParser(ELEMENTS)
+    worker = IngestionWorker(sessionmaker, tmp_path, parser, LazyEmbedder(make_embedder))
     worker.enqueue(first.id)
     worker.enqueue(second.id)
     await _run_until_idle(worker)
@@ -108,3 +87,5 @@ async def test_worker_keeps_running_after_a_job_fails(
         (RulebookStatus.FAILED, "model files not found"),
         (RulebookStatus.READY, None),
     ]
+    # The first rulebook's pages were never sent to the parser, and the worker went on.
+    assert [path.name for path, _ in parser.calls] == ["second.pdf"]

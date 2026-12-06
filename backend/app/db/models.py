@@ -174,11 +174,23 @@ class Chunk(Base):
         ),
         CheckConstraint("page_start >= 1", name="page_start_positive"),
         CheckConstraint("page_end >= page_start", name="page_range"),
-        Index(
-            "ix_chunks_embedding",
-            "embedding",
-            postgresql_using="hnsw",
-            postgresql_ops={"embedding": "vector_cosine_ops"},
-        ),
+        # No vector index on embedding: every search is scoped to a few games and stays exact
+        # (the comment in vector_search, app/retrieval/hybrid.py, says why).
         Index("ix_chunks_tsv", "tsv", postgresql_using="gin"),
     )
+
+
+class Conversation(Base):
+    """A chat, listed in the sidebar. Its messages and the rest of its state are kept by the chat
+    graph's checkpointer, with the conversation's id as the thread id."""
+
+    __tablename__ = "conversations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    # The first message cut short, until the user renames it.
+    title: Mapped[str] = mapped_column(String(200))
+
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    # Also moved on by each message, so the sidebar lists the latest-used chats first.
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
