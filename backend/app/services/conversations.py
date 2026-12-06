@@ -121,11 +121,16 @@ async def _delete_orphan_threads(
     session: AsyncSession, checkpointer: BaseCheckpointSaver[str]
 ) -> None:
     """Delete the saved state of every thread with no conversation: those just deleted, and any
-    an earlier delete left behind. A failure is only logged, so the next cleanup tries again."""
+    an earlier delete left behind. A failure is only logged, so the next cleanup tries again.
+
+    The threads are listed before the conversations are read: a conversation's row is committed
+    before its thread is written, so a chat made in between, in another tab, has its row read
+    too, and isn't taken for a leftover.
+    """
+    threads = {_thread_id(saved.config) async for saved in checkpointer.alist(None)}
     kept = {
         str(conversation_id) for conversation_id in await session.scalars(select(Conversation.id))
     }
-    threads = {_thread_id(saved.config) async for saved in checkpointer.alist(None)}
     for thread_id in sorted(threads - kept):
         try:
             await checkpointer.adelete_thread(thread_id)

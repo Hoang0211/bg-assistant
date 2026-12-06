@@ -70,6 +70,7 @@ Run `just` to list everything. The main ones:
 - Milestone 8: the PDF viewer needs CORS `expose_headers` for `Accept-Ranges` and `Content-Range`, or pdf.js downloads the whole file instead of using range requests.
 - Milestone 9: while a reply streams, disable Send and the scope selector. Two runs on one conversation at once would each start from the same checkpoint, and the one saved last would drop the other's messages. While a question waits, also disable the scope selector: the API refuses a scope change then (422), since the new checkpoint would drop the question.
 - Milestone 9: in `schema.d.ts` the SSE response's body is `unknown`, since openapi-typescript doesn't read OpenAPI 3.2's `itemSchema`; type each parsed `data:` line as `components["schemas"]["ChatEvent"]`.
+- Milestone 9 (open question): the UI may set a chat's game only from the chat screen, not at creation. If so, and nothing sends `game_id` to `POST /chat`, consider removing it and `create_conversation`'s scope write: a failed write there leaves a listed chat without its game, and a retry makes a second chat.
 - Phase B: add `error.tsx` boundaries; decide whether to enable `cacheComponents`.
 - Phase C (optional): warn when a reply's input tokens pass about 80% of the model's window. The chat API already turns OpenAI's context-length error into an `error` event saying to start a new chat.
 - Phase C: publish the static Storybook to GitHub Pages (a deploy job in CI) as a live demo link; it only uses MSW mock data.

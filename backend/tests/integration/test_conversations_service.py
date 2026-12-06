@@ -1,11 +1,12 @@
 import logging
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 from langchain_core.messages import HumanMessage
 from langchain_core.runnables import RunnableConfig
-from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.checkpoint.base import BaseCheckpointSaver, CheckpointTuple
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -318,6 +319,33 @@ async def test_delete_conversation_deletes_its_row_then_its_saved_state(
 
         assert not await _saved(graph, thread_config(conversation.id))
     assert list(await db_session.scalars(select(Conversation))) == []
+
+
+async def test_delete_conversation_keeps_the_saved_state_of_a_chat_made_while_it_cleans_up(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch, database_url: str
+) -> None:
+    deleted = await _add_conversation(db_session)
+
+    async with postgres_graph(database_url) as graph:
+        checkpointer = _checkpointer(graph)
+        list_threads = checkpointer.alist
+        made: list[Conversation] = []
+
+        async def list_while_another_tab_makes_a_chat(
+            config: RunnableConfig | None, **kwargs: Any
+        ) -> AsyncIterator[CheckpointTuple]:
+            # Another tab makes a chat, its row and then its saved state, as the cleanup starts
+            # reading the saved threads.
+            made.append(await _add_conversation(db_session, "New chat"))
+            await graph.aupdate_state(thread_config(made[0].id), HI)
+            async for saved in list_threads(config, **kwargs):
+                yield saved
+
+        monkeypatch.setattr(checkpointer, "alist", list_while_another_tab_makes_a_chat)
+        await delete_conversation(db_session, graph, deleted)
+
+        # Not taken for a deleted chat's leftover: its row was there before its saved state.
+        assert await _saved(graph, thread_config(made[0].id))
 
 
 async def test_set_scope_saves_the_game_and_its_expansions(

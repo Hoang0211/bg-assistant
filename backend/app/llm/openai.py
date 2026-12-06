@@ -205,6 +205,7 @@ class OpenAIProvider:
         web_search: bool = False,
     ) -> ChatReply:
         tool_params = _tool_params(tools, web_search)
+        response: Response | None = None
         try:
             async with self._client.responses.stream(
                 model=model,
@@ -220,11 +221,16 @@ class OpenAIProvider:
                 async for event in stream:
                     if event.type == "response.output_text.delta":
                         on_text(event.delta)
-                response = await stream.get_final_response()
+                    # The last event carries the whole response. The SDK's get_final_response()
+                    # only knows response.completed, and raises for a reply cut off at its cap.
+                    elif event.type == "response.completed" or event.type == "response.incomplete":
+                        response = event.response
         except BadRequestError as error:
             if error.code == "context_length_exceeded":
                 raise ContextTooLongError(str(error)) from error
             raise
+        if response is None:
+            raise RuntimeError(f"the {model} reply's stream ended without its response")
         return ChatReply(
             text=response.output_text,
             complete=response.status == "completed",

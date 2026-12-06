@@ -144,7 +144,21 @@ async def test_recommend_games_drops_the_play_time_first_when_no_game_fits(
     assert result == Recommendations([game], relaxed=["max_play_time"], total=1)
 
 
-async def test_recommend_games_drops_the_genres_next(db_session: AsyncSession) -> None:
+async def test_recommend_games_drops_only_the_genres_next_keeping_the_play_time(
+    db_session: AsyncSession,
+) -> None:
+    game = await _add_game(db_session, "Dixit", genres=["Party"], max_play_time_minutes=30)
+    await _add_game(db_session, "Diplomacy", genres=["Negotiation"], max_play_time_minutes=360)
+
+    result = await recommend_games(db_session, wanted(genres=["strategy"], max_play_time=60), LIMIT)
+
+    # No strategy game at all, so the play time is asked for again with the genres dropped.
+    assert result == Recommendations([game], relaxed=["genres"], total=1)
+
+
+async def test_recommend_games_drops_both_when_dropping_either_finds_none(
+    db_session: AsyncSession,
+) -> None:
     game = await _add_game(db_session, "Codenames", genres=["Party"], max_play_time_minutes=120)
 
     result = await recommend_games(db_session, wanted(genres=["strategy"], max_play_time=60), LIMIT)
@@ -158,6 +172,17 @@ async def test_recommend_games_drops_only_the_filters_asked_for(db_session: Asyn
     result = await recommend_games(db_session, wanted(genres=["strategy"]), LIMIT)
 
     assert result == Recommendations([game], relaxed=["genres"], total=1)
+
+
+async def test_recommend_games_says_only_the_filters_asked_for_were_dropped_when_none_fits(
+    db_session: AsyncSession,
+) -> None:
+    await _add_game(db_session, "Codenames", genres=["Party"], min_players=4, max_players=8)
+
+    result = await recommend_games(db_session, wanted(players=2, genres=["strategy"]), LIMIT)
+
+    # The answer says what was dropped, so a play time never asked for isn't in it.
+    assert result == Recommendations([], relaxed=["genres"], total=0)
 
 
 async def test_recommend_games_never_drops_the_player_count_or_age(

@@ -1,3 +1,4 @@
+import json
 from collections.abc import AsyncIterator
 from types import SimpleNamespace
 from typing import Any, cast
@@ -7,8 +8,8 @@ import pytest
 from langchain_core.messages import (
     AIMessage,
     BaseMessage,
-    ChatMessage,
     HumanMessage,
+    RemoveMessage,
     SystemMessage,
     ToolMessage,
 )
@@ -46,7 +47,9 @@ SEARCH_TOOL = Tool("search_rules", "Search the rulebook.", _SearchRules)
 
 
 class _StubStream:
-    """Stands in for the SDK's response stream: yields the events, then gives the response."""
+    """Stands in for the SDK's response stream: yields the events, then the response in the event
+    that ends the stream, as the API sends it (response.completed, or response.incomplete for a
+    reply cut off)."""
 
     def __init__(self, events: list[SimpleNamespace], response: SimpleNamespace) -> None:
         self._events = events
@@ -61,9 +64,7 @@ class _StubStream:
     async def __aiter__(self) -> AsyncIterator[SimpleNamespace]:
         for event in self._events:
             yield event
-
-    async def get_final_response(self) -> SimpleNamespace:
-        return self._response
+        yield SimpleNamespace(type=f"response.{self._response.status}", response=self._response)
 
 
 class _StubResponses:
@@ -417,10 +418,7 @@ async def test_openai_provider_chat_sends_a_tool_call_without_text_as_the_call_a
 @pytest.mark.parametrize(
     ("message", "error"),
     [
-        (
-            ChatMessage(content="Be brief.", role="critic"),
-            "no Responses API input for a ChatMessage",
-        ),
+        (RemoveMessage(id="msg_1"), "no Responses API input for a RemoveMessage"),
         (HumanMessage([{"type": "text", "text": "Hi"}]), "content must be text"),
     ],
     ids=["other message type", "content blocks"],
@@ -490,7 +488,6 @@ async def test_openai_provider_chat_streams_each_text_delta() -> None:
         SimpleNamespace(type="response.output_text.delta", delta="Only on "),
         SimpleNamespace(type="response.function_call_arguments.delta", delta='{"query'),
         SimpleNamespace(type="response.output_text.delta", delta="your turn."),
-        SimpleNamespace(type="response.completed"),
     ]
     provider, _ = _openai_provider(_response("Only on your turn.", "completed"), events=events)
     pieces: list[str] = []
@@ -540,16 +537,107 @@ async def test_openai_provider_chat_returns_the_text_tool_calls_sources_and_usag
     )
 
 
-async def test_openai_provider_chat_drops_a_tool_call_its_cut_off_reply_left_unfinished() -> None:
-    # The output cap was reached inside the call's arguments, so they aren't JSON.
-    cut_off = SimpleNamespace(
-        type="function_call", call_id="call_1", name="search_rules", arguments='{"query": "tra'
+def _cut_off_stream(request: httpx2.Request) -> httpx2.Response:
+    """The API's events for a reply that reached its output cap inside a tool call's arguments,
+    which then aren't JSON: the reply ends with response.incomplete, not response.completed."""
+    message = {
+        "type": "message",
+        "id": "msg_1",
+        "role": "assistant",
+        "status": "completed",
+        "content": [{"type": "output_text", "text": "Let me check.", "annotations": []}],
+    }
+    call = {
+        "type": "function_call",
+        "id": "fc_1",
+        "call_id": "call_1",
+        "name": "search_rules",
+        "arguments": "",
+        "status": "in_progress",
+    }
+    response = {
+        "id": "resp_1",
+        "object": "response",
+        "created_at": 0,
+        "model": "gpt-test",
+        "status": "in_progress",
+        "output": [],
+        "parallel_tool_calls": False,
+        "tool_choice": "auto",
+        "tools": [],
+    }
+    incomplete = {
+        **response,
+        "status": "incomplete",
+        "incomplete_details": {"reason": "max_output_tokens"},
+        "output": [message, {**call, "arguments": '{"query": "tra', "status": "incomplete"}],
+        "usage": {
+            "input_tokens": 3000,
+            "input_tokens_details": {"cached_tokens": 1000},
+            "output_tokens": 1500,
+            "output_tokens_details": {"reasoning_tokens": 40},
+            "total_tokens": 4500,
+        },
+    }
+    events: list[dict[str, Any]] = [
+        {"type": "response.created", "response": response},
+        {
+            "type": "response.output_item.added",
+            "output_index": 0,
+            "item": {**message, "content": []},
+        },
+        {
+            "type": "response.content_part.added",
+            "item_id": "msg_1",
+            "output_index": 0,
+            "content_index": 0,
+            "part": {"type": "output_text", "text": "", "annotations": []},
+        },
+        {
+            "type": "response.output_text.delta",
+            "item_id": "msg_1",
+            "output_index": 0,
+            "content_index": 0,
+            "delta": "Let me check.",
+            "logprobs": [],
+        },
+        {"type": "response.output_item.done", "output_index": 0, "item": message},
+        {"type": "response.output_item.added", "output_index": 1, "item": call},
+        {
+            "type": "response.function_call_arguments.delta",
+            "item_id": "fc_1",
+            "output_index": 1,
+            "delta": '{"query": "tra',
+        },
+        {"type": "response.incomplete", "response": incomplete},
+    ]
+    body = "".join(
+        f"event: {event['type']}\ndata: {json.dumps({**event, 'sequence_number': number})}\n\n"
+        for number, event in enumerate(events)
     )
-    provider, _ = _openai_provider(_response("Let me check.", "incomplete", output=[cut_off]))
+    return httpx2.Response(200, text=body, headers={"content-type": "text/event-stream"})
 
-    reply = await provider.chat("gpt-test", "", [], [SEARCH_TOOL], 1500, "low", _ignore)
 
-    assert (reply.text, reply.complete, reply.tool_calls) == ("Let me check.", False, [])
+async def test_openai_provider_chat_returns_a_cut_off_reply_without_its_unfinished_call() -> None:
+    # The SDK's own stream, so the test sees what it really gives for a reply cut off.
+    transport = httpx2.MockTransport(_cut_off_stream)
+    client = AsyncOpenAI(api_key="sk-test", http_client=httpx2.AsyncClient(transport=transport))
+    pieces: list[str] = []
+
+    reply = await OpenAIProvider(client).chat(
+        "gpt-test", "", [], [SEARCH_TOOL], 1500, "low", pieces.append
+    )
+
+    assert reply == ChatReply("Let me check.", False, Usage(3000, 1000, 1500, 40))
+    assert pieces == ["Let me check."]
+
+
+async def test_openai_provider_chat_raises_when_the_stream_ends_without_a_reply() -> None:
+    # A reply the API failed to write ends with response.failed, with no response to return.
+    provider, _ = _openai_provider(_response("", "failed"))
+
+    with pytest.raises(RuntimeError, match="the gpt-test reply's stream ended without"):
+        await provider.chat("gpt-test", "", [], [], 1500, "low", _ignore)
 
 
 async def test_openai_provider_chat_raises_context_too_long_past_the_models_window() -> None:

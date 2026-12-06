@@ -35,9 +35,16 @@ class RecommendationFilter(BaseModel):
     include_expansions: bool = Field(description="True only if the user asks for expansions too.")
 
 
-# The filters dropped to find a game, in the order they're dropped, with their "not said" value.
+# The filters that may be dropped to find a game, with their "not said" value, and the drops tried
+# in turn: one at a time, so a filter is kept whenever dropping the other alone finds games, then
+# both.
 RelaxedFilter = Literal["max_play_time", "genres"]
-_RELAXATIONS: list[tuple[RelaxedFilter, Any]] = [("max_play_time", None), ("genres", [])]
+_NOT_SAID: dict[RelaxedFilter, Any] = {"max_play_time": None, "genres": []}
+_RELAXATIONS: list[tuple[RelaxedFilter, ...]] = [
+    ("max_play_time",),
+    ("genres",),
+    ("max_play_time", "genres"),
+]
 
 
 @dataclass(frozen=True)
@@ -99,21 +106,23 @@ async def recommend_games(
 ) -> Recommendations:
     """Up to `limit` games that fit the request, best first.
 
-    When none fit, the play time filter is dropped, then the genres, until some do; the ones
-    dropped are listed, so the answer can say what it left out. Player count and age are never
-    dropped: a game that can't seat everyone, or is too old for someone, is no recommendation.
+    When none fit, the play time filter is dropped; if still none, the genres instead, with the
+    play time back; then both. The ones dropped are listed, so the answer can say what it left
+    out. Player count and age are never dropped: a game that can't seat everyone, or is too old
+    for someone, is no recommendation.
     """
     relaxed: list[RelaxedFilter] = []
-    games = list(await session.scalars(_query(wanted, limit)))
-    for name, not_said in _RELAXATIONS:
+    tried = wanted
+    games = list(await session.scalars(_query(tried, limit)))
+    for names in _RELAXATIONS:
         if games:
             break
-        if getattr(wanted, name) == not_said:
-            continue  # not asked for, so nothing to drop
-        wanted = wanted.model_copy(update={name: not_said})
-        relaxed.append(name)
-        games = list(await session.scalars(_query(wanted, limit)))
-    return Recommendations(games, relaxed, await _count(session, _query(wanted, limit)))
+        if any(getattr(wanted, name) == _NOT_SAID[name] for name in names):
+            continue  # one wasn't asked for: dropping it changes nothing an earlier try didn't
+        relaxed = list(names)
+        tried = wanted.model_copy(update={name: _NOT_SAID[name] for name in names})
+        games = list(await session.scalars(_query(tried, limit)))
+    return Recommendations(games, relaxed, await _count(session, _query(tried, limit)))
 
 
 async def library_genres(session: AsyncSession) -> list[str]:
