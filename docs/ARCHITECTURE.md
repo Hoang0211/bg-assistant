@@ -267,7 +267,7 @@ Tests are written with each feature, not at the end. A milestone is done only wh
 - **Two ways to run:** day-to-day development runs the backend and frontend on the host with hot reload (`just dev`), with only Postgres in Docker. `just up` runs all three as containers, which is what CI's e2e job uses.
 - **Images:**
   - The backend image installs locked dependencies in a cached layer, then copies the code; at start it runs `alembic upgrade head`, then `exec uvicorn`.
-  - The frontend image is a two-stage build of Next.js's standalone output. `NEXT_PUBLIC_API_URL` is a build argument, because it's inlined into the browser bundle at build time.
+  - The frontend image is a two-stage build of Next.js's standalone output. `NEXT_PUBLIC_API_URL` is a build argument, because it's inlined into the browser bundle at build time. The Next.js server reaches the backend at `API_URL`, a runtime variable set to `http://backend:8000` in compose, because inside the frontend container `localhost` is the container itself.
 - **Compose:** `depends_on` with healthchecks orders startup (db → backend → frontend); the backend's healthcheck calls `/api/health`, so it's unhealthy whenever the database is unreachable.
 - **just** is the single entry point for every command, locally and in CI.
 - **pre-commit** runs Ruff, Prettier and ESLint as local hooks, using the exact tool versions in the lock files, plus YAML and large-file checks.
