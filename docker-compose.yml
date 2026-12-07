@@ -50,6 +50,9 @@ services:
       context: ./frontend
       args:
         NEXT_PUBLIC_API_URL: http://localhost:8000
+    environment:
+      # For code on the Next.js server, which reaches the backend over the compose network.
+      API_URL: http://backend:8000
     healthcheck:
       test:
         [
