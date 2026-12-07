@@ -42,7 +42,7 @@ describe("handlers", () => {
         ),
       ),
     ].map((handler) => [handler.info.header, handler]),
-  )("start answering in their loading variant: %s", async (_header, handler) => {
+  )("start answering but never finish in their loading variant: %s", async (_header, handler) => {
     server.use(handler);
     const method = String(handler.info.method);
 
@@ -51,8 +51,13 @@ describe("handlers", () => {
       method,
       body: method === "GET" ? undefined : "{}",
     });
+    const finished = await Promise.race([
+      response.text().then(() => true),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 50)),
+    ]);
 
     expect(response.status).toBe(200);
+    expect(finished).toBe(false);
   });
 });
 

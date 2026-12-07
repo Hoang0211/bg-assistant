@@ -14,7 +14,7 @@ There is no authentication: it's a single-user app that runs on one machine.
 
 | Layer | Choice | Why |
 |---|---|---|
-| Frontend | Next.js (App Router) + TypeScript | Pages and layouts are thin Server Components (metadata, route params, redirects) with no data of their own, so they're prerendered once. Client Components fetch and change all data, so every page loads data one way, and a backend outage shows inside the box that failed while the header and banner stay |
+| Frontend | Next.js (App Router) + TypeScript | Pages and layouts are thin Server Components (metadata, route params, redirects) with no data of their own, so those without an id in the URL are prerendered once. Client Components fetch and change all data, so every page loads data one way, and a backend outage shows inside the box that failed while the header and banner stay |
 | UI | Tailwind CSS v4 + shadcn/ui (Base UI, Lucide icons, Geist font) | Accessible components that live in the repo and can be edited |
 | Component workshop | Storybook (`@storybook/nextjs-vite`) with the MSW, a11y and Vitest addons | Every UI state (loading, error, upload results, streaming, clarification) can be built and tested in isolation |
 | Client data | TanStack Query (Client Components only) | Every read and change: lists and details, rulebook uploads, ingestion status polling, conversations. A change refreshes the queries it affects, and the same MSW mocks serve Storybook and Vitest |

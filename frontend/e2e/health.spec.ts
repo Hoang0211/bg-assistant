@@ -4,15 +4,19 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 const BANNER = { name: "Connection problem" };
 
 test("the page can reach the backend, and no banner shows while it is up", async ({ page }) => {
+  const appCheck = page.waitForResponse("**/api/health");
   await page.goto("/");
 
-  // A fetch made by the page goes through the browser's CORS checks; Playwright's own view of the
-  // network would show the backend's 200 even when the browser then blocks the page from reading it.
+  // Wait for the app's own check, so "no banner" is looked for once it has answered.
+  const response = await appCheck;
+  expect(response.url()).toBe(`${API_URL}/api/health`);
+  expect(response.status()).toBe(200);
+  // Playwright sees the 200 even when CORS then blocks the page from reading it, so the page fetches
+  // the same URL itself: that fetch goes through the browser's CORS checks.
   const status = await page.evaluate(
     async (url) => (await fetch(`${url}/api/health`)).status,
     API_URL,
   );
-
   expect(status).toBe(200);
   await expect(page.getByRole("alert", BANNER)).toHaveCount(0);
 });

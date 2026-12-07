@@ -8,7 +8,7 @@ import type {
   ConversationUpdate,
 } from "@/api/types";
 import { conversationDetails, conversations, replies } from "@/mocks/fixtures";
-import { staysLoading, noContent, notFound, ruleViolation, url } from "@/mocks/responses";
+import { noContent, notFound, ruleViolation, staysLoading, url } from "@/mocks/responses";
 
 const list = url("/chat");
 const one = url("/chat/:conversationId");

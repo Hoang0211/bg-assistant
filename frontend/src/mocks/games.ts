@@ -3,10 +3,10 @@ import type { GameCreate, GameRead, GameUpdate } from "@/api/types";
 import { games } from "@/mocks/fixtures";
 import {
   invalidBody,
-  staysLoading,
   noContent,
   notFound,
   ruleViolation,
+  staysLoading,
   url,
 } from "@/mocks/responses";
 

@@ -76,6 +76,12 @@ describe("HealthBanner", () => {
         HttpResponse.json({ detail: "Service Unavailable" }, { status: 503 }),
       ),
     ],
+    [
+      "is behind a proxy answering 503 in JSON with a status of its own",
+      http.get(`${API_URL}/api/health`, () =>
+        HttpResponse.json({ status: 503, error: "Service Unavailable" }, { status: 503 }),
+      ),
+    ],
   ])("names the backend's URL when it %s", async (_case, handler) => {
     server.use(handler);
 

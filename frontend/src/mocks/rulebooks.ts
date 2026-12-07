@@ -2,7 +2,7 @@ import { http, HttpResponse } from "msw";
 import type { RulebookRead, RulebookUpdate } from "@/api/types";
 import { games, rulebooks } from "@/mocks/fixtures";
 import { samplePdf } from "@/mocks/pdf";
-import { staysLoading, noContent, notFound, ruleViolation, url } from "@/mocks/responses";
+import { noContent, notFound, ruleViolation, staysLoading, url } from "@/mocks/responses";
 
 const gameRulebooks = url("/games/:gameId/rulebooks");
 const all = url("/rulebooks");
