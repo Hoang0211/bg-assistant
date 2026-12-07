@@ -1,13 +1,14 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { HealthStatus } from "@/features/health/health-status";
+import { createTestQueryClient } from "@/lib/query-client";
 import { healthHandlers } from "@/mocks/handlers";
 import { server } from "@/mocks/server";
 
 function renderHealthStatus() {
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={createTestQueryClient()}>
       <HealthStatus />
     </QueryClientProvider>,
   );

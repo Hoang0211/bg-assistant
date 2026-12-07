@@ -1,7 +1,8 @@
 import type { Preview } from "@storybook/nextjs-vite";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { mswLoader } from "msw-storybook-addon/csf3";
 import "@/app/globals.css";
+import { createTestQueryClient } from "@/lib/query-client";
 import { handlers } from "@/mocks/handlers";
 
 const preview: Preview = {
@@ -21,7 +22,7 @@ const preview: Preview = {
   loaders: [mswLoader()],
   decorators: [
     (Story) => (
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={createTestQueryClient()}>
         <Story />
       </QueryClientProvider>
     ),
