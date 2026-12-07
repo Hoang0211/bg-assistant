@@ -33,6 +33,7 @@ Run `just` to list everything. The main ones:
 - Chunk text is prefixed with its section path only, never the game name.
 - sentence-transformers and PyTorch take seconds to import, so keep them off the app's startup path: shared types live in modules that import no heavy library, code that needs the embedder gets it passed in (created in the lifespan or the CLI), and `BgeEmbedder.__init__`, the one place that loads it, imports it inside the function. A test checks that importing `app.main` loads neither.
 - The frontend calls the backend only through the typed clients in `frontend/src/api/`: `api` in `client.ts` for the browser, `serverApi` in `server.ts` for code on the Next.js server. `unwrap()` returns a response's data or throws an `ApiError` with the status and body.
+- Pages and layouts are thin Server Components (metadata, route params, redirects). Data is read and changed in `"use client"` containers with TanStack Query through `api`. `serverApi` is only for a fetch that must run on the server, and its page then needs `await connection()` (see Gotchas).
 - New engine commands (`test-live`, `reindex`, `eval-ingest`, `eval`, `eval-text`, `eval-answers`, `eval-routing`, `eval-chat`, `chat`) are added to the `justfile` in the milestone that builds them.
 - `main` is protected: every change goes through a pull request from a feature branch (e.g. `feat/games-api`), needs all four CI checks green, and is squash-merged. Pull request titles follow Conventional Commits, because they become the commit messages on `main`.
 - Update the Progress section below in the pull request that finishes each milestone.
@@ -41,6 +42,7 @@ Run `just` to list everything. The main ones:
 
 - Windows + async psycopg needs the selector event loop: uvicorn runs with `--loop asyncio:SelectorEventLoop` (`just dev-backend`), and `backend/alembic/env.py` passes `loop_factory`. Containers and CI are Linux and don't need it.
 - `NEXT_PUBLIC_` variables are inlined at build time; changing `NEXT_PUBLIC_API_URL` for the container means rebuilding the frontend image (a build arg in `docker-compose.yml`). `API_URL`, used by the server client, is read when the server runs, so it needs no rebuild (`http://backend:8000` in compose).
+- `next build` prerenders every page that uses no request-time API (cookies, headers, `connection()`), even with `cacheComponents` off, and runs its fetches then. A page that fetches through `serverApi` must call `await connection()` first. Otherwise the image build fails, because no backend runs there, or the page keeps the data from build time.
 - The justfile uses PowerShell 5.1 on Windows (no `&&`) and `sh` on Linux: keep recipe lines to one plain command each, and use `[working-directory]` instead of `cd`.
 - `astral-sh/setup-uv` publishes no floating major tag; pin an exact version in `.github/workflows/ci.yml`.
 - Compose needs v2.24+ (`env_file` with `required: false`).
@@ -71,6 +73,6 @@ Run `just` to list everything. The main ones:
 - Milestone 9: while a reply streams, disable Send and the scope selector. Two runs on one conversation at once would each start from the same checkpoint, and the one saved last would drop the other's messages. While a question waits, also disable the scope selector: the API refuses a scope change then (422), since the new checkpoint would drop the question.
 - Milestone 9: in `schema.d.ts` the SSE response's body is `unknown`, since openapi-typescript doesn't read OpenAPI 3.2's `itemSchema`; type each parsed `data:` line as `components["schemas"]["ChatEvent"]`.
 - Milestone 9 (open question): the UI may set a chat's game only from the chat screen, not at creation. If so, and nothing sends `game_id` to `POST /chat`, consider removing it and `create_conversation`'s scope write: a failed write there leaves a listed chat without its game, and a retry makes a second chat.
-- Phase B: add `error.tsx` boundaries once pages fetch data (milestone 8). `cacheComponents` stays off: a local app's pages should show fresh data on every request; revisit in Phase C if a page is slow.
+- Phase B: `cacheComponents` stays off, since pages have no data of their own and the containers fetch fresh data in the browser. Add `error.tsx` boundaries for render errors once pages have real content (milestone 8); a failed fetch shows inside its container.
 - Phase C (optional): warn when a reply's input tokens pass about 80% of the model's window. The chat API already turns OpenAI's context-length error into an `error` event saying to start a new chat.
 - Phase C: publish the static Storybook to GitHub Pages (a deploy job in CI) as a live demo link; it only uses MSW mock data.
