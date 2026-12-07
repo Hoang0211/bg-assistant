@@ -21,10 +21,12 @@ const preview: Preview = {
       test: "error",
     },
   },
-  loaders: [mswLoader()],
+  // A fresh query client per story, made once before it renders; a story's play function can read
+  // it as `loaded.queryClient`, e.g. to wait for a query to finish.
+  loaders: [mswLoader(), () => ({ queryClient: createTestQueryClient() })],
   decorators: [
-    (Story) => (
-      <QueryClientProvider client={createTestQueryClient()}>
+    (Story, { loaded }) => (
+      <QueryClientProvider client={loaded.queryClient}>
         <Story />
       </QueryClientProvider>
     ),
