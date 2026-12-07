@@ -1,0 +1,71 @@
+import { http, HttpResponse } from "msw";
+import type { GameCreate, GameRead, GameUpdate } from "@/api/types";
+import { games } from "@/mocks/fixtures";
+import {
+  invalidBody,
+  neverAnswers,
+  noContent,
+  notFound,
+  ruleViolation,
+  url,
+} from "@/mocks/responses";
+
+const list = url("/games");
+const one = url("/games/:gameId");
+
+function gameNotFound(gameId: unknown) {
+  return notFound(`game ${gameId} does not exist`);
+}
+
+/** Mock answers for `/api/games`, by endpoint; `ok` answers from the fixtures. */
+export const gameHandlers = {
+  list: {
+    ok: http.get(list, () => HttpResponse.json<GameRead[]>(games)),
+    empty: http.get(list, () => HttpResponse.json<GameRead[]>([])),
+    loading: http.get(list, neverAnswers),
+  },
+  create: {
+    /** Saves nothing: answers with the sent game as if it were stored. */
+    ok: http.post<never, GameCreate>(list, async ({ request }) => {
+      const game: GameRead = {
+        ...(await request.json()),
+        id: 100,
+        created_at: "2026-12-07T12:00:00Z",
+        updated_at: "2026-12-07T12:00:00Z",
+      };
+      return HttpResponse.json<GameRead>(game, { status: 201 });
+    }),
+    invalid: http.post(list, () =>
+      invalidBody("name", "String should have at least 1 character", "string_too_short"),
+    ),
+    ruleViolation: http.post(list, () => ruleViolation("the base game is itself an expansion")),
+  },
+  get: {
+    ok: http.get(one, ({ params }) => {
+      const game = games.find((candidate) => candidate.id === Number(params.gameId));
+      return game ? HttpResponse.json<GameRead>(game) : gameNotFound(params.gameId);
+    }),
+    notFound: http.get(one, ({ params }) => gameNotFound(params.gameId)),
+    loading: http.get(one, neverAnswers),
+  },
+  update: {
+    /** Saves nothing: answers with the fixture game with the sent fields changed. */
+    ok: http.patch<{ gameId: string }, GameUpdate>(one, async ({ params, request }) => {
+      const game = games.find((candidate) => candidate.id === Number(params.gameId));
+      if (!game) {
+        return gameNotFound(params.gameId);
+      }
+      // A field sent as null clears it; the backend refuses null for the required ones.
+      const changed = { ...game, ...(await request.json()) } as GameRead;
+      return HttpResponse.json<GameRead>(changed);
+    }),
+    notFound: http.patch(one, ({ params }) => gameNotFound(params.gameId)),
+    ruleViolation: http.patch(one, () =>
+      ruleViolation("a game with expansions cannot become an expansion"),
+    ),
+  },
+  delete: {
+    ok: http.delete(one, noContent),
+    notFound: http.delete(one, ({ params }) => gameNotFound(params.gameId)),
+  },
+};

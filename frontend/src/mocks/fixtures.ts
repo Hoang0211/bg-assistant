@@ -1,0 +1,296 @@
+import type {
+  ChatEvent,
+  Citation,
+  ConversationDetail,
+  ConversationRead,
+  GameCard,
+  GameRead,
+  RulebookRead,
+} from "@/api/types";
+
+// One small library that every mock answers from, so ids and names agree across endpoints: Catan has
+// an expansion and two rulebooks, Azul has a failed and a waiting rulebook, Pandemic has none.
+
+const CREATED = "2026-11-20T10:00:00Z";
+
+export const games: GameRead[] = [
+  {
+    id: 1,
+    name: "Catan",
+    description: "Settle an island, trade resources and build roads, settlements and cities.",
+    is_expansion: false,
+    base_game_id: null,
+    min_players: 3,
+    max_players: 4,
+    min_age: 10,
+    min_play_time_minutes: 60,
+    max_play_time_minutes: 120,
+    year: 1995,
+    genres: ["strategy", "trading"],
+    publisher: "Kosmos",
+    created_at: CREATED,
+    updated_at: CREATED,
+  },
+  {
+    id: 2,
+    name: "Catan: Seafarers",
+    description: "Adds ships and islands to explore.",
+    is_expansion: true,
+    base_game_id: 1,
+    min_players: 3,
+    max_players: 4,
+    min_age: 10,
+    min_play_time_minutes: 60,
+    max_play_time_minutes: 120,
+    year: 1997,
+    genres: ["strategy"],
+    publisher: "Kosmos",
+    created_at: CREATED,
+    updated_at: CREATED,
+  },
+  {
+    id: 3,
+    name: "Azul",
+    description: "Draft coloured tiles to decorate a palace wall.",
+    is_expansion: false,
+    base_game_id: null,
+    min_players: 2,
+    max_players: 4,
+    min_age: 8,
+    min_play_time_minutes: 30,
+    max_play_time_minutes: 45,
+    year: 2017,
+    genres: ["abstract", "family"],
+    publisher: null,
+    created_at: CREATED,
+    updated_at: CREATED,
+  },
+  {
+    id: 4,
+    name: "Pandemic",
+    description: null,
+    is_expansion: false,
+    base_game_id: null,
+    min_players: 2,
+    max_players: 4,
+    min_age: 8,
+    min_play_time_minutes: 45,
+    max_play_time_minutes: 45,
+    year: null,
+    genres: ["cooperative"],
+    publisher: null,
+    created_at: CREATED,
+    updated_at: CREATED,
+  },
+];
+
+export const rulebooks: RulebookRead[] = [
+  {
+    id: 1,
+    game_id: 1,
+    game_name: "Catan",
+    filename: "catan-rules.pdf",
+    page_count: 16,
+    status: "ready",
+    error: null,
+    parse_report: { chunk_count: 48, empty_pages: [] },
+    created_at: CREATED,
+    updated_at: CREATED,
+  },
+  {
+    id: 2,
+    game_id: 1,
+    game_name: "Catan",
+    filename: "catan-almanac.pdf",
+    page_count: 12,
+    status: "processing",
+    error: null,
+    parse_report: null,
+    created_at: CREATED,
+    updated_at: CREATED,
+  },
+  {
+    id: 3,
+    game_id: 2,
+    game_name: "Catan: Seafarers",
+    filename: "seafarers-rules.pdf",
+    page_count: 8,
+    status: "ready",
+    error: null,
+    // A blank back cover: ready, with a warning for page 8.
+    parse_report: { chunk_count: 20, empty_pages: [8] },
+    created_at: CREATED,
+    updated_at: CREATED,
+  },
+  {
+    id: 4,
+    game_id: 3,
+    game_name: "Azul",
+    filename: "azul-rules.pdf",
+    page_count: 8,
+    status: "failed",
+    error: "page 3 couldn't be read: the reply was cut off",
+    parse_report: null,
+    created_at: CREATED,
+    updated_at: CREATED,
+  },
+  {
+    id: 5,
+    game_id: 3,
+    game_name: "Azul",
+    filename: "azul-summary.pdf",
+    page_count: 2,
+    status: "uploaded",
+    error: null,
+    parse_report: null,
+    created_at: CREATED,
+    updated_at: CREATED,
+  },
+];
+
+function card(game: GameRead): GameCard {
+  return {
+    id: game.id,
+    name: game.name,
+    is_expansion: game.is_expansion,
+    min_players: game.min_players ?? null,
+    max_players: game.max_players ?? null,
+    min_play_time_minutes: game.min_play_time_minutes ?? null,
+    max_play_time_minutes: game.max_play_time_minutes ?? null,
+    min_age: game.min_age ?? null,
+    genres: game.genres,
+    description: game.description ?? null,
+  };
+}
+
+const robberCitation: Citation = {
+  chunk_id: 31,
+  rulebook_id: 1,
+  game_name: "Catan",
+  section_path: "Turn Overview > Rolling a 7",
+  page_start: 8,
+  page_end: 8,
+};
+
+const ROBBER_ANSWER =
+  "When a 7 is rolled, nobody collects resources. Every player with more than 7 cards discards " +
+  "half of them, then you move the robber to a new hex and steal a card from a player there " +
+  "[Catan p. 8].";
+
+const RECOMMENDATION_ANSWER =
+  "Azul plays in 30 to 45 minutes and works well with two. Pandemic is a cooperative option at " +
+  "45 minutes.";
+
+const recommendedGames = [card(games[2]), card(games[3])];
+
+const whichGame = {
+  type: "clarification",
+  question: "Which game is this about?",
+  options: ["Catan", "Azul", "Pandemic"],
+  multiple: false,
+} as const satisfies ChatEvent;
+
+/** The sidebar's list, the most recently used first. */
+export const conversations: ConversationRead[] = [
+  { id: 3, title: "How does the robber work?", updated_at: "2026-12-05T18:30:00Z" },
+  { id: 2, title: "A game for two under an hour", updated_at: "2026-12-04T20:10:00Z" },
+  { id: 1, title: "How do I set up the board?", updated_at: "2026-12-03T09:15:00Z" },
+];
+
+/** Each conversation opened again: a rules answer and a web answer, recommendations, a waiting question. */
+export const conversationDetails: ConversationDetail[] = [
+  {
+    ...conversations[0],
+    game_id: 1,
+    expansion_ids: [],
+    messages: [
+      { role: "user", text: "How does the robber work?", citations: [], web_sources: [] },
+      { role: "assistant", text: ROBBER_ANSWER, citations: [robberCitation], web_sources: [] },
+      {
+        role: "user",
+        text: "Is there an official ruling on robbing a player with no cards?",
+        citations: [],
+        web_sources: [],
+      },
+      {
+        role: "assistant",
+        text: "From the web:\n\nYes: you may move the robber next to them, but you steal nothing.",
+        citations: [],
+        web_sources: [{ title: "Catan FAQ", url: "https://example.com/catan-faq" }],
+      },
+    ],
+    question: null,
+  },
+  {
+    ...conversations[1],
+    game_id: null,
+    expansion_ids: [],
+    messages: [
+      { role: "user", text: "A game for two under an hour?", citations: [], web_sources: [] },
+      {
+        role: "assistant",
+        text: RECOMMENDATION_ANSWER,
+        citations: [],
+        web_sources: [],
+        recommendations: { games: recommendedGames, total: 2, relaxed: [] },
+      },
+    ],
+    question: null,
+  },
+  {
+    ...conversations[2],
+    game_id: null,
+    expansion_ids: [],
+    messages: [
+      { role: "user", text: "How do I set up the board?", citations: [], web_sources: [] },
+    ],
+    question: whichGame,
+  },
+];
+
+/** A reply's text as the stream sends it: a few words per token event. */
+function tokens(text: string): ChatEvent[] {
+  return (text.match(/\S+\s*/g) ?? []).map((word) => ({ type: "token", text: word }));
+}
+
+/** Scripted replies for `POST /api/chat/{id}/messages`, one per kind of answer the UI shows. */
+export const replies = {
+  rulesAnswer: [
+    { type: "route", route: "rules_question" },
+    { type: "tool_call", name: "find_games", args: { query: "catan" } },
+    {
+      type: "tool_call",
+      name: "search_rules",
+      args: { game_id: 1, expansion_ids: [], query: "rolling a 7 robber" },
+    },
+    { type: "citations", citations: [robberCitation] },
+    ...tokens(ROBBER_ANSWER),
+    { type: "done" },
+  ],
+  recommendation: [
+    { type: "route", route: "recommendation" },
+    { type: "recommendations", games: recommendedGames, total: 2, relaxed: [] },
+    ...tokens(RECOMMENDATION_ANSWER),
+    { type: "done" },
+  ],
+  /** A question the run stopped on; the next message answers it. */
+  clarification: [{ type: "route", route: "rules_question" }, whichGame, { type: "done" }],
+  webAnswer: [
+    { type: "route", route: "rules_question" },
+    { type: "token", text: "From the web:\n\n" },
+    ...tokens("Yes: you may move the robber next to them, but you steal nothing."),
+    { type: "web_sources", pages: [{ title: "Catan FAQ", url: "https://example.com/catan-faq" }] },
+    { type: "done" },
+  ],
+  /** The run failed partway: the stream ends with an error event. */
+  error: [
+    { type: "route", route: "rules_question" },
+    ...tokens("When a 7 is rolled,"),
+    {
+      type: "error",
+      message: "Something went wrong while answering. Try sending your message again.",
+    },
+  ],
+  /** The connection dropped: the stream ends with neither done nor error. */
+  cutOff: [{ type: "route", route: "rules_question" }, ...tokens("When a 7 is rolled,")],
+} satisfies Record<string, ChatEvent[]>;

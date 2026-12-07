@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { API_URL, REQUEST_TIMEOUT_MS } from "@/api/client";
 import { FAILING_POLL_MS, HEALTHY_POLL_MS, HealthBanner } from "@/features/health/health-banner";
 import { createQueryClient, createTestQueryClient } from "@/lib/query-client";
-import { healthHandlers } from "@/mocks/handlers";
+import { healthHandlers } from "@/mocks/health";
 import { server } from "@/mocks/server";
 
 const BANNER = { name: "Connection problem" };

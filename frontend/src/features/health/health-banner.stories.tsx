@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, waitFor } from "storybook/test";
 import { HealthBanner } from "@/features/health/health-banner";
-import { healthHandlers } from "@/mocks/handlers";
+import { healthHandlers } from "@/mocks/health";
 
 const BANNER = { name: "Connection problem" };
 

@@ -7,7 +7,7 @@ The design (stack and reasons, data model, flows, chat graph, RAG pipeline, test
 ## Structure
 
 - `backend/`: FastAPI app (`app/`), Alembic migrations, pytest tests. Python 3.12 managed by uv; run backend commands from this folder.
-- `frontend/`: Next.js app; all code under `src/` (import with `@/`). Stories and tests sit next to their component; MSW handlers in `src/mocks/` are shared by Storybook, Vitest and dev.
+- `frontend/`: Next.js app; all code under `src/` (import with `@/`). Stories and tests sit next to their component; MSW handlers in `src/mocks/` are shared by Storybook and Vitest.
 - `justfile` (root): every development command. `docker-compose.yml`: db, backend, frontend.
 
 ## Commands
@@ -18,7 +18,7 @@ Run `just` to list everything. The main ones:
 - `just up` / `just down`: the whole app in containers / remove the containers (the database and the downloaded models are kept in volumes).
 - `just lint`, `just format`, `just test`, `just e2e`: also available per side, e.g. `just test-backend`.
 - `just migrate`: apply Alembic migrations and create the chat checkpointer's tables. After a model change, run `uv run alembic revision --autogenerate -m "..."` against a migrated dev database and check the file; a test (`alembic check`) fails until the migration exists.
-- `just gen-types`: regenerate `frontend/openapi.json` and `frontend/src/api/schema.d.ts` from the backend. Run it after any API change; CI's contract job fails if they're stale.
+- `just gen-types`: regenerate `frontend/openapi.json` and `frontend/src/api/schema.d.ts` from the backend. Run it after any API change; CI's contract job fails if they're stale. A frontend test also fails until `src/mocks/` has a default handler for each endpoint.
 
 ## Conventions
 

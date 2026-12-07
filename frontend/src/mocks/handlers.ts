@@ -1,26 +1,30 @@
-import { delay, http, HttpResponse } from "msw";
-import { API_URL } from "@/api/client";
-import type { HealthResponse } from "@/api/types";
+import { chatHandlers } from "@/mocks/chat";
+import { gameHandlers } from "@/mocks/games";
+import { healthHandlers } from "@/mocks/health";
+import { rulebookHandlers } from "@/mocks/rulebooks";
 
-const healthUrl = `${API_URL}/api/health`;
+// Each resource's file holds its handlers by endpoint, with named variants (empty, loading, errors)
+// that a story or test switches on with `msw.use(...)` or `server.use(...)`.
 
-/** Mock responses for `GET /api/health`, one per state the UI handles. */
-export const healthHandlers = {
-  ok: http.get(healthUrl, () =>
-    HttpResponse.json<HealthResponse>({ status: "ok", database: "ok" }),
-  ),
-  degraded: http.get(healthUrl, () =>
-    HttpResponse.json<HealthResponse>(
-      { status: "degraded", database: "unreachable" },
-      { status: 503 },
-    ),
-  ),
-  unreachable: http.get(healthUrl, () => HttpResponse.error()),
-  checking: http.get(healthUrl, async () => {
-    await delay("infinite");
-    return HttpResponse.json<HealthResponse>({ status: "ok", database: "ok" });
-  }),
-};
-
-/** Default handlers: everything healthy. */
-export const handlers = [healthHandlers.ok];
+/** Default handlers: every endpoint answers normally from the fixtures. */
+export const handlers = [
+  healthHandlers.ok,
+  gameHandlers.list.ok,
+  gameHandlers.create.ok,
+  gameHandlers.get.ok,
+  gameHandlers.update.ok,
+  gameHandlers.delete.ok,
+  rulebookHandlers.listForGame.ok,
+  rulebookHandlers.add.ok,
+  rulebookHandlers.listAll.ok,
+  rulebookHandlers.file.ok,
+  rulebookHandlers.update.ok,
+  rulebookHandlers.delete.ok,
+  chatHandlers.list.ok,
+  chatHandlers.create.ok,
+  chatHandlers.get.ok,
+  chatHandlers.rename.ok,
+  chatHandlers.delete.ok,
+  chatHandlers.send.rulesAnswer,
+  chatHandlers.setScope.ok,
+];

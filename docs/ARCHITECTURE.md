@@ -88,7 +88,8 @@ bg-assistant/
 │  │  ├─ components/      site-header.tsx (the app's navigation); ui/: shadcn components
 │  │  ├─ features/        health/, games/, rulebooks/, chat/ (stories and tests next to each component)
 │  │  ├─ api/             generated types (schema.d.ts) and fetch clients
-│  │  └─ mocks/           MSW handlers shared by Storybook, Vitest and dev
+│  │  └─ mocks/           MSW handlers per resource with named variants, one fixture library and a
+│  │                      sample PDF; shared by Storybook and Vitest
 │  ├─ e2e/                Playwright tests
 │  ├─ .storybook/         main.ts, preview.tsx
 │  └─ package.json, next.config.ts, playwright.config.ts, vitest.config.mts, Dockerfile
