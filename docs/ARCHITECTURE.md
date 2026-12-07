@@ -14,10 +14,10 @@ There is no authentication: it's a single-user app that runs on one machine.
 
 | Layer | Choice | Why |
 |---|---|---|
-| Frontend | Next.js (App Router) + TypeScript | Server Components render the game list and detail pages; Server Actions handle create, edit and delete with `revalidatePath`; Client Components handle upload, polling and chat |
+| Frontend | Next.js (App Router) + TypeScript | Pages and layouts are thin Server Components (metadata, route params, redirects) with no data of their own, so those without an id in the URL are prerendered once. Client Components fetch and change all data, so every page loads data one way, and a backend outage shows inside the box that failed while the header and banner stay |
 | UI | Tailwind CSS v4 + shadcn/ui (Base UI, Lucide icons, Geist font) | Accessible components that live in the repo and can be edited |
 | Component workshop | Storybook (`@storybook/nextjs-vite`) with the MSW, a11y and Vitest addons | Every UI state (loading, error, upload results, streaming, clarification) can be built and tested in isolation |
-| Client data | TanStack Query (Client Components only) | Rulebook uploads, ingestion status polling, conversation history |
+| Client data | TanStack Query (Client Components only) | Every read and change: lists and details, rulebook uploads, ingestion status polling, conversations. A change refreshes the queries it affects, and the same MSW mocks serve Storybook and Vitest |
 | Forms | react-hook-form + zod | The game form, validated before it's sent |
 | PDF viewer | react-pdf, loaded with `next/dynamic` and `ssr: false` | Shows the whole rulebook, and a citation opens it at that page. pdf.js fetches the file with HTTP range requests, so a page shows without downloading the whole PDF first |
 | Chat streaming | The browser connects directly to FastAPI's Server-Sent Events (CORS allows `localhost:3000`) | Avoids Next.js rewrites buffering the stream |
@@ -83,12 +83,13 @@ bg-assistant/
 │  └─ tests/              unit/, integration/, fixtures/ (small sample PDFs)
 ├─ frontend/
 │  ├─ src/                all frontend code (the @/ import alias points here)
-│  │  ├─ app/             routes: games/, games/[id]/, games/[id]/edit/, games/new/, rulebooks/, chat/,
-│  │  │                   chat/[conversationId]/
-│  │  ├─ components/ui/   shadcn components
+│  │  ├─ app/             routes: / (a new chat), games/, games/[id]/, games/[id]/edit/, games/new/,
+│  │  │                   rulebooks/, chat/[conversationId]/ (/chat redirects to /)
+│  │  ├─ components/      site-header.tsx (the app's navigation); ui/: shadcn components
 │  │  ├─ features/        health/, games/, rulebooks/, chat/ (stories and tests next to each component)
 │  │  ├─ api/             generated types (schema.d.ts) and fetch clients
-│  │  └─ mocks/           MSW handlers shared by Storybook, Vitest and dev
+│  │  └─ mocks/           MSW handlers per resource with named variants, one fixture library and a
+│  │                      sample PDF; shared by Storybook and Vitest
 │  ├─ e2e/                Playwright tests
 │  ├─ .storybook/         main.ts, preview.tsx
 │  └─ package.json, next.config.ts, playwright.config.ts, vitest.config.mts, Dockerfile
@@ -256,7 +257,7 @@ Tests are written with each feature, not at the end. A milestone is done only wh
 - **Real models only where needed:** other tests use a `FakeEmbedder` and a `FakeLLMProvider`; only the embedder and ingestion integration tests load the BGE model. A guard test checks that importing the app loads neither sentence-transformers nor PyTorch.
 
 **Frontend**
-- Vitest + React Testing Library + MSW for components and the API client.
+- Vitest + React Testing Library + MSW for components and the API client. The MSW handlers answer from one fixture library, with named variants per endpoint (empty, loading, errors, each kind of chat reply), and a test checks that they cover every endpoint in `openapi.json`.
 - A Storybook story for every component state; story tests run interaction and a11y checks (violations fail the test), sharing MSW handlers with the unit tests.
 
 **End-to-end**
@@ -267,7 +268,7 @@ Tests are written with each feature, not at the end. A milestone is done only wh
 - **Two ways to run:** day-to-day development runs the backend and frontend on the host with hot reload (`just dev`), with only Postgres in Docker. `just up` runs all three as containers, which is what CI's e2e job uses.
 - **Images:**
   - The backend image installs locked dependencies in a cached layer, then copies the code; at start it runs `alembic upgrade head`, then `exec uvicorn`.
-  - The frontend image is a two-stage build of Next.js's standalone output. `NEXT_PUBLIC_API_URL` is a build argument, because it's inlined into the browser bundle at build time.
+  - The frontend image is a two-stage build of Next.js's standalone output. `NEXT_PUBLIC_API_URL` is a build argument, because it's inlined into the browser bundle at build time. The Next.js server reaches the backend at `API_URL`, a runtime variable set to `http://backend:8000` in compose, because inside the frontend container `localhost` is the container itself.
 - **Compose:** `depends_on` with healthchecks orders startup (db → backend → frontend); the backend's healthcheck calls `/api/health`, so it's unhealthy whenever the database is unreachable.
 - **just** is the single entry point for every command, locally and in CI.
 - **pre-commit** runs Ruff, Prettier and ESLint as local hooks, using the exact tool versions in the lock files, plus YAML and large-file checks.
@@ -300,9 +301,11 @@ Tests are written with each feature, not at the end. A milestone is done only wh
 
 **Phase B: Frontend**
 
-7. **App shell and API layer:** layout and navigation, regenerated types, server and browser fetch clients, TanStack Query, and MSW handlers for every endpoint.
+7. **App shell and API layer:** layout and navigation, the health banner, regenerated types, server and browser fetch clients, TanStack Query, and MSW handlers for every endpoint.
 8. **Games and rulebooks pages:** game list, detail (with its Rulebooks section), edit and delete; the Add game form with several PDFs and a result per file; the `/rulebooks` page; the PDF viewer; ingestion status. Tests: stories, form tests (mixed upload results, retry, a same-game duplicate counting as saved), Playwright flows.
 9. **Chat UI:** the SSE client, streaming, route badge, clarification chips, scope selector, citations that open the PDF viewer, recommendation cards, labelled web answers, and the conversation sidebar. Tests: stories, stream rendering, Playwright chat flows.
+
+**Retrieval tuning (backend, after milestone 9):** the retrieval eval checks for a phrase of each answer instead of its page. Then three changes are tried, and each is kept only if the eval improves: more results per search, merging sibling sections, and keeping the paragraph above a table in the table's chunk. A cross-encoder reranker is tested again on the phrase check. No API change. Tests: the new chunker rule and the phrase metric.
 
 **Phase C: Hardening**
 

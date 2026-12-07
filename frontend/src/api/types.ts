@@ -1,4 +1,28 @@
 import type { components } from "@/api/schema";
 
+type Schemas = components["schemas"];
+
 /** Body of `GET /api/health`, for both the 200 and the 503 response. */
-export type HealthResponse = components["schemas"]["HealthResponse"];
+export type HealthResponse = Schemas["HealthResponse"];
+
+export type GameRead = Schemas["GameRead"];
+export type GameCreate = Schemas["GameCreate"];
+export type GameUpdate = Schemas["GameUpdate"];
+export type GameCard = Schemas["GameCard"];
+
+export type RulebookRead = Schemas["RulebookRead"];
+export type RulebookUpdate = Schemas["RulebookUpdate"];
+
+export type ConversationRead = Schemas["ConversationRead"];
+export type ConversationCreate = Schemas["ConversationCreate"];
+export type ConversationDetail = Schemas["ConversationDetail"];
+export type ConversationUpdate = Schemas["ConversationUpdate"];
+export type ChatScope = Schemas["ChatScope"];
+export type MessageSend = Schemas["MessageSend"];
+export type Citation = Schemas["Citation"];
+
+/**
+ * One server-sent event of a reply's stream. The schema can't type the stream's body (it's `unknown`
+ * in `schema.d.ts`), so each parsed `data:` line is typed as this.
+ */
+export type ChatEvent = Schemas["ChatEvent"];

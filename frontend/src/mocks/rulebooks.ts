@@ -1,0 +1,112 @@
+import { http, HttpResponse } from "msw";
+import type { RulebookRead, RulebookUpdate } from "@/api/types";
+import { games, rulebooks } from "@/mocks/fixtures";
+import { samplePdf } from "@/mocks/pdf";
+import { noContent, notFound, ruleViolation, staysLoading, url } from "@/mocks/responses";
+
+const gameRulebooks = url("/games/:gameId/rulebooks");
+const all = url("/rulebooks");
+const one = url("/rulebooks/:rulebookId");
+const file = url("/rulebooks/:rulebookId/file");
+
+function findRulebook(rulebookId: unknown) {
+  return rulebooks.find((rulebook) => rulebook.id === Number(rulebookId));
+}
+
+function rulebookNotFound(rulebookId: unknown) {
+  return notFound(`rulebook ${rulebookId} does not exist`);
+}
+
+/** Mock answers for the rulebook endpoints, by endpoint; `ok` answers from the fixtures. */
+export const rulebookHandlers = {
+  listForGame: {
+    ok: http.get(gameRulebooks, ({ params }) => {
+      const gameId = Number(params.gameId);
+      if (!games.some((game) => game.id === gameId)) {
+        return notFound(`game ${params.gameId} does not exist`);
+      }
+      return HttpResponse.json<RulebookRead[]>(
+        rulebooks.filter((rulebook) => rulebook.game_id === gameId),
+      );
+    }),
+    empty: http.get(gameRulebooks, () => HttpResponse.json<RulebookRead[]>([])),
+    loading: http.get(gameRulebooks, staysLoading()),
+  },
+  add: {
+    /** Saves nothing: answers with a new rulebook named after the sent file, waiting to be parsed. */
+    ok: http.post(gameRulebooks, async ({ params, request }) => {
+      const game = games.find((candidate) => candidate.id === Number(params.gameId));
+      if (!game) {
+        return notFound(`game ${params.gameId} does not exist`);
+      }
+      const upload = (await request.formData()).get("file");
+      const rulebook: RulebookRead = {
+        id: 100,
+        game_id: game.id,
+        game_name: game.name,
+        filename: upload instanceof File ? upload.name : "rulebook.pdf",
+        page_count: 4,
+        status: "uploaded",
+        error: null,
+        parse_report: null,
+        created_at: "2026-12-07T12:00:00Z",
+        updated_at: "2026-12-07T12:00:00Z",
+      };
+      return HttpResponse.json<RulebookRead>(rulebook, { status: 201 });
+    }),
+    tooLarge: http.post(gameRulebooks, () =>
+      HttpResponse.json({ detail: "the PDF is over 50 MB" }, { status: 413 }),
+    ),
+    duplicate: http.post(gameRulebooks, () =>
+      ruleViolation("this PDF is already in the library, for Catan", {
+        duplicate_of: { rulebook_id: 1, game_id: 1, name: "Catan" },
+      }),
+    ),
+    unreadable: http.post(gameRulebooks, () => ruleViolation("the file is not a readable PDF")),
+    loading: http.post(gameRulebooks, staysLoading()),
+  },
+  listAll: {
+    ok: http.get(all, () => HttpResponse.json<RulebookRead[]>(rulebooks)),
+    empty: http.get(all, () => HttpResponse.json<RulebookRead[]>([])),
+    loading: http.get(all, staysLoading()),
+  },
+  file: {
+    /** A PDF with the rulebook's page count, so a citation's page exists. */
+    ok: http.get(file, ({ params }) => {
+      const rulebook = findRulebook(params.rulebookId);
+      if (!rulebook) {
+        return rulebookNotFound(params.rulebookId);
+      }
+      return new HttpResponse(samplePdf(rulebook.filename, rulebook.page_count), {
+        headers: { "Content-Type": "application/pdf" },
+      });
+    }),
+    notFound: http.get(file, ({ params }) => rulebookNotFound(params.rulebookId)),
+  },
+  update: {
+    /** Saves nothing: answers with the fixture rulebook renamed or moved as sent. */
+    ok: http.patch<{ rulebookId: string }, RulebookUpdate>(one, async ({ params, request }) => {
+      const rulebook = findRulebook(params.rulebookId);
+      if (!rulebook) {
+        return rulebookNotFound(params.rulebookId);
+      }
+      const { game_id, filename } = await request.json();
+      const game = games.find((candidate) => candidate.id === (game_id ?? rulebook.game_id));
+      if (!game) {
+        return ruleViolation(`game ${game_id} does not exist`);
+      }
+      return HttpResponse.json<RulebookRead>({
+        ...rulebook,
+        game_id: game.id,
+        game_name: game.name,
+        filename: filename ?? rulebook.filename,
+      });
+    }),
+    notFound: http.patch(one, ({ params }) => rulebookNotFound(params.rulebookId)),
+    ruleViolation: http.patch(one, () => ruleViolation("game 99 does not exist")),
+  },
+  delete: {
+    ok: http.delete(one, noContent),
+    notFound: http.delete(one, ({ params }) => rulebookNotFound(params.rulebookId)),
+  },
+};

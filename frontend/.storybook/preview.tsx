@@ -1,11 +1,14 @@
 import type { Preview } from "@storybook/nextjs-vite";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { mswLoader } from "msw-storybook-addon/csf3";
 import "@/app/globals.css";
+import { createTestQueryClient } from "@/lib/query-client";
 import { handlers } from "@/mocks/handlers";
 
 const preview: Preview = {
   parameters: {
+    // Mock the App Router's hooks (usePathname, useRouter); a story sets its URL with nextjs.navigation.
+    nextjs: { appDirectory: true },
     controls: {
       matchers: {
         color: /(background|color)$/i,
@@ -18,10 +21,12 @@ const preview: Preview = {
       test: "error",
     },
   },
-  loaders: [mswLoader()],
+  // A fresh query client per story, made once before it renders; a story's play function can read
+  // it as `loaded.queryClient`, e.g. to wait for a query to finish.
+  loaders: [mswLoader(), () => ({ queryClient: createTestQueryClient() })],
   decorators: [
-    (Story) => (
-      <QueryClientProvider client={new QueryClient()}>
+    (Story, { loaded }) => (
+      <QueryClientProvider client={loaded.queryClient}>
         <Story />
       </QueryClientProvider>
     ),

@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
+import { SiteHeader } from "@/components/site-header";
+import { HealthBanner } from "@/features/health/health-banner";
 import { cn } from "@/lib/utils";
 import { Providers } from "./providers";
 
@@ -12,7 +14,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Board Game Assistant",
+  title: { default: "Board Game Assistant", template: "%s · Board Game Assistant" },
   description: "Add your board game rulebooks and ask questions about the rules.",
 };
 
@@ -23,7 +25,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={cn("h-full", "antialiased", geistMono.variable, "font-sans", geist.variable)}
     >
       <body className="flex min-h-full flex-col">
-        <Providers>{children}</Providers>
+        <Providers>
+          <SiteHeader />
+          <HealthBanner />
+          <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8">{children}</main>
+        </Providers>
       </body>
     </html>
   );

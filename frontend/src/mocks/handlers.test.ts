@@ -1,0 +1,240 @@
+// @vitest-environment node
+// Plain Node: jsdom's FormData can't hold Node's File, which an upload test sends.
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { api, API_URL, ApiError, unwrap } from "@/api/client";
+import { chatHandlers } from "@/mocks/chat";
+import { replies } from "@/mocks/fixtures";
+import { gameHandlers } from "@/mocks/games";
+import { handlers } from "@/mocks/handlers";
+import { healthHandlers } from "@/mocks/health";
+import { rulebookHandlers } from "@/mocks/rulebooks";
+import { server } from "@/mocks/server";
+
+// The schema `just gen-types` writes from the backend, so a new endpoint fails the first test.
+const openapi = JSON.parse(
+  readFileSync(path.join(import.meta.dirname, "../../openapi.json"), "utf8"),
+) as { paths: Record<string, Record<string, unknown>> };
+
+describe("handlers", () => {
+  it("answer every endpoint in the API schema, and no other", () => {
+    const inSchema = Object.entries(openapi.paths).flatMap(([path, methods]) =>
+      Object.keys(methods).map(
+        (method) => `${method.toUpperCase()} ${path.replace(/\{\w+\}/g, ":id")}`,
+      ),
+    );
+    const mocked = handlers.map(
+      ({ info }) =>
+        `${String(info.method)} ${String(info.path).replace(API_URL, "").replace(/:\w+/g, ":id")}`,
+    );
+
+    expect(mocked.toSorted()).toEqual(inSchema.toSorted());
+  });
+
+  // Once an answer has started, the client's timeout no longer applies, so the loading state lasts.
+  it.each(
+    [
+      healthHandlers.checking,
+      ...[gameHandlers, rulebookHandlers, chatHandlers].flatMap((resource) =>
+        Object.values(resource).flatMap((variants) =>
+          "loading" in variants ? [variants.loading] : [],
+        ),
+      ),
+    ].map((handler) => [handler.info.header, handler]),
+  )("start answering but never finish in their loading variant: %s", async (_header, handler) => {
+    server.use(handler);
+    const method = String(handler.info.method);
+
+    // fetch resolves as soon as the headers arrive; a variant that never answers would time out.
+    const response = await fetch(String(handler.info.path).replace(/\/:\w+/g, "/1"), {
+      method,
+      body: method === "GET" ? undefined : "{}",
+    });
+    const finished = await Promise.race([
+      response.text().then(() => true),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 50)),
+    ]);
+
+    expect(response.status).toBe(200);
+    expect(finished).toBe(false);
+  });
+});
+
+describe("games", () => {
+  it("list the games by name, as the backend does", async () => {
+    const listed = await unwrap(api.GET("/api/games"));
+
+    expect(listed.map((game) => game.name)).toEqual([
+      "Azul",
+      "Catan",
+      "Catan: Seafarers",
+      "Pandemic",
+    ]);
+  });
+
+  it("answer a game from the fixtures, and 404 for any other", async () => {
+    const game = (id: number) =>
+      unwrap(api.GET("/api/games/{game_id}", { params: { path: { game_id: id } } }));
+
+    expect(await game(3)).toMatchObject({ id: 3, name: "Azul" });
+    await expect(game(99)).rejects.toMatchObject({
+      status: 404,
+      message: "game 99 does not exist",
+    });
+  });
+
+  it("answer a created game with what was sent, and null for every field not sent", async () => {
+    const created = await unwrap(
+      api.POST("/api/games", { body: { name: "Root", is_expansion: false, genres: ["war"] } }),
+    );
+
+    expect(created).toEqual({
+      id: 100,
+      name: "Root",
+      description: null,
+      is_expansion: false,
+      base_game_id: null,
+      min_players: null,
+      max_players: null,
+      min_age: null,
+      min_play_time_minutes: null,
+      max_play_time_minutes: null,
+      year: null,
+      genres: ["war"],
+      publisher: null,
+      created_at: "2026-12-07T12:00:00Z",
+      updated_at: "2026-12-07T12:00:00Z",
+    });
+  });
+
+  it("answer an update with the fixture game changed", async () => {
+    const updated = await unwrap(
+      api.PATCH("/api/games/{game_id}", {
+        params: { path: { game_id: 3 } },
+        body: { name: "Azul: Summer Pavilion" },
+      }),
+    );
+
+    expect(updated).toMatchObject({ id: 3, name: "Azul: Summer Pavilion", min_players: 2 });
+  });
+});
+
+describe("rulebooks", () => {
+  it("list all rulebooks by game name, then file name, as the backend does", async () => {
+    const listed = await unwrap(api.GET("/api/rulebooks"));
+
+    expect(listed.map((rulebook) => rulebook.filename)).toEqual([
+      "azul-rules.pdf",
+      "azul-summary.pdf",
+      "catan-almanac.pdf",
+      "catan-rules.pdf",
+      "seafarers-rules.pdf",
+    ]);
+  });
+
+  it("list only the game's rulebooks", async () => {
+    const forGame = await unwrap(
+      api.GET("/api/games/{game_id}/rulebooks", { params: { path: { game_id: 1 } } }),
+    );
+
+    expect(forGame.map((rulebook) => rulebook.filename)).toEqual([
+      "catan-almanac.pdf",
+      "catan-rules.pdf",
+    ]);
+  });
+
+  it("answer an upload with a waiting rulebook named after the file", async () => {
+    const form = new FormData();
+    form.append("file", new File(["%PDF-1.4"], "root-rules.pdf", { type: "application/pdf" }));
+
+    const added = await unwrap(
+      api.POST("/api/games/{game_id}/rulebooks", {
+        params: { path: { game_id: 4 } },
+        // The schema types the upload as a string field; the form sends the real file instead.
+        body: { file: "" },
+        bodySerializer: () => form,
+      }),
+    );
+
+    expect(added).toMatchObject({ game_name: "Pandemic", filename: "root-rules.pdf" });
+    expect(added.status).toBe("uploaded");
+  });
+
+  it("answer a move with the new game's name", async () => {
+    const moved = await unwrap(
+      api.PATCH("/api/rulebooks/{rulebook_id}", {
+        params: { path: { rulebook_id: 2 } },
+        body: { game_id: 2 },
+      }),
+    );
+
+    expect(moved).toMatchObject({ id: 2, game_id: 2, game_name: "Catan: Seafarers" });
+  });
+
+  it("serve a PDF with the rulebook's page count", async () => {
+    const { data, response } = await api.GET("/api/rulebooks/{rulebook_id}/file", {
+      params: { path: { rulebook_id: 1 } },
+      parseAs: "text",
+    });
+
+    expect(response.headers.get("Content-Type")).toBe("application/pdf");
+    expect(data).toMatch(/^%PDF-1\.4\n/);
+    expect(data).toContain("/Count 16 >>");
+  });
+});
+
+describe("chat", () => {
+  it("list the conversations most recently used first, as the backend does", async () => {
+    const listed = await unwrap(api.GET("/api/chat"));
+
+    expect(listed.map((conversation) => conversation.updated_at)).toEqual([
+      "2026-12-05T18:30:00Z",
+      "2026-12-04T20:10:00Z",
+      "2026-12-03T09:15:00Z",
+    ]);
+  });
+
+  it.each([
+    ["on one line", "  Can I trade\n\nwith   the bank? ", "Can I trade with the bank?"],
+    [
+      "cut at a word",
+      "How many resource cards may I keep when another player rolls a seven during their turn?",
+      "How many resource cards may I keep when another player…",
+    ],
+    [
+      "cut without a trailing comma",
+      "Can a road pass through another player's settlement, harbour or robber hex?",
+      "Can a road pass through another player's settlement…",
+    ],
+  ])("title a new conversation with its first message %s", async (_case, message, title) => {
+    const created = await unwrap(api.POST("/api/chat", { body: { message, expansion_ids: [] } }));
+
+    expect(created.title).toBe(title);
+  });
+
+  it("stream a reply as server-sent events, with a ping comment to skip", async () => {
+    const { data } = await api.POST("/api/chat/{conversation_id}/messages", {
+      params: { path: { conversation_id: 3 } },
+      body: { text: "How does the robber work?" },
+      parseAs: "text",
+    });
+
+    const blocks = (data ?? "").split("\n\n").filter((block) => block !== "");
+    expect(blocks).toContain(": ping");
+    const events = blocks
+      .filter((block) => block.startsWith("data: "))
+      .map((block) => JSON.parse(block.slice("data: ".length)));
+    expect(events).toEqual(replies.rulesAnswer);
+  });
+
+  it("answer 404 before streaming to a conversation not in the fixtures", async () => {
+    const sent = api.POST("/api/chat/{conversation_id}/messages", {
+      params: { path: { conversation_id: 99 } },
+      body: { text: "Hi" },
+      parseAs: "text",
+    });
+
+    await expect(unwrap(sent)).rejects.toBeInstanceOf(ApiError);
+  });
+});
