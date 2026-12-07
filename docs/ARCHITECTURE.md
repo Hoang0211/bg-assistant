@@ -257,7 +257,7 @@ Tests are written with each feature, not at the end. A milestone is done only wh
 - **Real models only where needed:** other tests use a `FakeEmbedder` and a `FakeLLMProvider`; only the embedder and ingestion integration tests load the BGE model. A guard test checks that importing the app loads neither sentence-transformers nor PyTorch.
 
 **Frontend**
-- Vitest + React Testing Library + MSW for components and the API client.
+- Vitest + React Testing Library + MSW for components and the API client. The MSW handlers answer from one fixture library, with named variants per endpoint (empty, loading, errors, each kind of chat reply), and a test checks that they cover every endpoint in `openapi.json`.
 - A Storybook story for every component state; story tests run interaction and a11y checks (violations fail the test), sharing MSW handlers with the unit tests.
 
 **End-to-end**
@@ -301,7 +301,7 @@ Tests are written with each feature, not at the end. A milestone is done only wh
 
 **Phase B: Frontend**
 
-7. **App shell and API layer:** layout and navigation, regenerated types, server and browser fetch clients, TanStack Query, and MSW handlers for every endpoint.
+7. **App shell and API layer:** layout and navigation, the health banner, regenerated types, server and browser fetch clients, TanStack Query, and MSW handlers for every endpoint.
 8. **Games and rulebooks pages:** game list, detail (with its Rulebooks section), edit and delete; the Add game form with several PDFs and a result per file; the `/rulebooks` page; the PDF viewer; ingestion status. Tests: stories, form tests (mixed upload results, retry, a same-game duplicate counting as saved), Playwright flows.
 9. **Chat UI:** the SSE client, streaming, route badge, clarification chips, scope selector, citations that open the PDF viewer, recommendation cards, labelled web answers, and the conversation sidebar. Tests: stories, stream rendering, Playwright chat flows.
 
