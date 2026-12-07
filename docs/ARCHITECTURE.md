@@ -304,6 +304,8 @@ Tests are written with each feature, not at the end. A milestone is done only wh
 8. **Games and rulebooks pages:** game list, detail (with its Rulebooks section), edit and delete; the Add game form with several PDFs and a result per file; the `/rulebooks` page; the PDF viewer; ingestion status. Tests: stories, form tests (mixed upload results, retry, a same-game duplicate counting as saved), Playwright flows.
 9. **Chat UI:** the SSE client, streaming, route badge, clarification chips, scope selector, citations that open the PDF viewer, recommendation cards, labelled web answers, and the conversation sidebar. Tests: stories, stream rendering, Playwright chat flows.
 
+**Retrieval tuning (backend, after milestone 9):** the retrieval eval checks for a phrase of each answer instead of its page. Then three changes are tried, and each is kept only if the eval improves: more results per search, merging sibling sections, and keeping the paragraph above a table in the table's chunk. A cross-encoder reranker is tested again on the phrase check. No API change. Tests: the new chunker rule and the phrase metric.
+
 **Phase C: Hardening**
 
 10. Error and empty states, coverage gaps, flaky-test cleanup, and the README (architecture diagram, demo GIF, eval table). Stretch goals: re-parse flagged pages with a vision model; offer to link unlinked expansions when their base game is added.
