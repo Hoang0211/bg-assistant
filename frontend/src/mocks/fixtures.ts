@@ -13,7 +13,27 @@ import type {
 
 const CREATED = "2026-11-20T10:00:00Z";
 
+// Each list is in the order the backend sends it: games by name, rulebooks by game name then file
+// name, conversations the most recently used first.
+
 export const games: GameRead[] = [
+  {
+    id: 3,
+    name: "Azul",
+    description: "Draft coloured tiles to decorate a palace wall.",
+    is_expansion: false,
+    base_game_id: null,
+    min_players: 2,
+    max_players: 4,
+    min_age: 8,
+    min_play_time_minutes: 30,
+    max_play_time_minutes: 45,
+    year: 2017,
+    genres: ["abstract", "family"],
+    publisher: null,
+    created_at: CREATED,
+    updated_at: CREATED,
+  },
   {
     id: 1,
     name: "Catan",
@@ -49,23 +69,6 @@ export const games: GameRead[] = [
     updated_at: CREATED,
   },
   {
-    id: 3,
-    name: "Azul",
-    description: "Draft coloured tiles to decorate a palace wall.",
-    is_expansion: false,
-    base_game_id: null,
-    min_players: 2,
-    max_players: 4,
-    min_age: 8,
-    min_play_time_minutes: 30,
-    max_play_time_minutes: 45,
-    year: 2017,
-    genres: ["abstract", "family"],
-    publisher: null,
-    created_at: CREATED,
-    updated_at: CREATED,
-  },
-  {
     id: 4,
     name: "Pandemic",
     description: null,
@@ -85,43 +88,6 @@ export const games: GameRead[] = [
 ];
 
 export const rulebooks: RulebookRead[] = [
-  {
-    id: 1,
-    game_id: 1,
-    game_name: "Catan",
-    filename: "catan-rules.pdf",
-    page_count: 16,
-    status: "ready",
-    error: null,
-    parse_report: { chunk_count: 48, empty_pages: [] },
-    created_at: CREATED,
-    updated_at: CREATED,
-  },
-  {
-    id: 2,
-    game_id: 1,
-    game_name: "Catan",
-    filename: "catan-almanac.pdf",
-    page_count: 12,
-    status: "processing",
-    error: null,
-    parse_report: null,
-    created_at: CREATED,
-    updated_at: CREATED,
-  },
-  {
-    id: 3,
-    game_id: 2,
-    game_name: "Catan: Seafarers",
-    filename: "seafarers-rules.pdf",
-    page_count: 8,
-    status: "ready",
-    error: null,
-    // A blank back cover: ready, with a warning for page 8.
-    parse_report: { chunk_count: 20, empty_pages: [8] },
-    created_at: CREATED,
-    updated_at: CREATED,
-  },
   {
     id: 4,
     game_id: 3,
@@ -143,6 +109,43 @@ export const rulebooks: RulebookRead[] = [
     status: "uploaded",
     error: null,
     parse_report: null,
+    created_at: CREATED,
+    updated_at: CREATED,
+  },
+  {
+    id: 2,
+    game_id: 1,
+    game_name: "Catan",
+    filename: "catan-almanac.pdf",
+    page_count: 12,
+    status: "processing",
+    error: null,
+    parse_report: null,
+    created_at: CREATED,
+    updated_at: CREATED,
+  },
+  {
+    id: 1,
+    game_id: 1,
+    game_name: "Catan",
+    filename: "catan-rules.pdf",
+    page_count: 16,
+    status: "ready",
+    error: null,
+    parse_report: { chunk_count: 48, empty_pages: [] },
+    created_at: CREATED,
+    updated_at: CREATED,
+  },
+  {
+    id: 3,
+    game_id: 2,
+    game_name: "Catan: Seafarers",
+    filename: "seafarers-rules.pdf",
+    page_count: 8,
+    status: "ready",
+    error: null,
+    // A blank back cover: ready, with a warning for page 8.
+    parse_report: { chunk_count: 20, empty_pages: [8] },
     created_at: CREATED,
     updated_at: CREATED,
   },
@@ -177,11 +180,16 @@ const ROBBER_ANSWER =
   "half of them, then you move the robber to a new hex and steal a card from a player there " +
   "[Catan p. 8].";
 
+// The backend's `WEB_LABEL`, which starts every answer from the web.
+const WEB_LABEL = "From the web, not your rulebook:\n\n";
+
+const WEB_ANSWER = "Yes: you may move the robber next to them, but you steal nothing.";
+
 const RECOMMENDATION_ANSWER =
   "Azul plays in 30 to 45 minutes and works well with two. Pandemic is a cooperative option at " +
   "45 minutes.";
 
-const recommendedGames = [card(games[2]), card(games[3])];
+const recommendedGames = games.filter((game) => ["Azul", "Pandemic"].includes(game.name)).map(card);
 
 const whichGame = {
   type: "clarification",
@@ -214,7 +222,7 @@ export const conversationDetails: ConversationDetail[] = [
       },
       {
         role: "assistant",
-        text: "From the web:\n\nYes: you may move the robber next to them, but you steal nothing.",
+        text: WEB_LABEL + WEB_ANSWER,
         citations: [],
         web_sources: [{ title: "Catan FAQ", url: "https://example.com/catan-faq" }],
       },
@@ -275,10 +283,10 @@ export const replies = {
   ],
   /** A question the run stopped on; the next message answers it. */
   clarification: [{ type: "route", route: "rules_question" }, whichGame, { type: "done" }],
+  /** The reply to the web-search offer: no route event, since an answer to a question skips the router. */
   webAnswer: [
-    { type: "route", route: "rules_question" },
-    { type: "token", text: "From the web:\n\n" },
-    ...tokens("Yes: you may move the robber next to them, but you steal nothing."),
+    { type: "token", text: WEB_LABEL },
+    ...tokens(WEB_ANSWER),
     { type: "web_sources", pages: [{ title: "Catan FAQ", url: "https://example.com/catan-faq" }] },
     { type: "done" },
   ],
@@ -288,7 +296,7 @@ export const replies = {
     ...tokens("When a 7 is rolled,"),
     {
       type: "error",
-      message: "Something went wrong while answering. Try sending your message again.",
+      message: "Something went wrong. Try again.",
     },
   ],
   /** The connection dropped: the stream ends with neither done nor error. */

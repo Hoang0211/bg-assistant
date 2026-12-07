@@ -63,6 +63,19 @@ describe("HealthBanner", () => {
         () => new HttpResponse("Internal Server Error", { status: 500 }),
       ),
     ],
+    [
+      "is behind a proxy answering 503 in plain text",
+      http.get(
+        `${API_URL}/api/health`,
+        () => new HttpResponse("Service Unavailable", { status: 503 }),
+      ),
+    ],
+    [
+      "answers 503 without its health body",
+      http.get(`${API_URL}/api/health`, () =>
+        HttpResponse.json({ detail: "Service Unavailable" }, { status: 503 }),
+      ),
+    ],
   ])("names the backend's URL when it %s", async (_case, handler) => {
     server.use(handler);
 
@@ -94,7 +107,7 @@ describe("HealthBanner", () => {
 
   it("shows the banner when the backend doesn't answer in time", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    server.use(healthHandlers.checking);
+    server.use(healthHandlers.timesOut);
     render(
       <QueryClientProvider client={createTestQueryClient()}>
         <HealthBanner />

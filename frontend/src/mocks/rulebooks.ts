@@ -2,7 +2,7 @@ import { http, HttpResponse } from "msw";
 import type { RulebookRead, RulebookUpdate } from "@/api/types";
 import { games, rulebooks } from "@/mocks/fixtures";
 import { samplePdf } from "@/mocks/pdf";
-import { neverAnswers, noContent, notFound, ruleViolation, url } from "@/mocks/responses";
+import { staysLoading, noContent, notFound, ruleViolation, url } from "@/mocks/responses";
 
 const gameRulebooks = url("/games/:gameId/rulebooks");
 const all = url("/rulebooks");
@@ -30,7 +30,7 @@ export const rulebookHandlers = {
       );
     }),
     empty: http.get(gameRulebooks, () => HttpResponse.json<RulebookRead[]>([])),
-    loading: http.get(gameRulebooks, neverAnswers),
+    loading: http.get(gameRulebooks, staysLoading()),
   },
   add: {
     /** Saves nothing: answers with a new rulebook named after the sent file, waiting to be parsed. */
@@ -63,12 +63,12 @@ export const rulebookHandlers = {
       }),
     ),
     unreadable: http.post(gameRulebooks, () => ruleViolation("the file is not a readable PDF")),
-    loading: http.post(gameRulebooks, neverAnswers),
+    loading: http.post(gameRulebooks, staysLoading()),
   },
   listAll: {
     ok: http.get(all, () => HttpResponse.json<RulebookRead[]>(rulebooks)),
     empty: http.get(all, () => HttpResponse.json<RulebookRead[]>([])),
-    loading: http.get(all, neverAnswers),
+    loading: http.get(all, staysLoading()),
   },
   file: {
     /** A PDF with the rulebook's page count, so a citation's page exists. */

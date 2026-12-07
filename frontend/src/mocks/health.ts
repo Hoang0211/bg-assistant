@@ -1,6 +1,6 @@
 import { http, HttpResponse } from "msw";
 import type { HealthResponse } from "@/api/types";
-import { neverAnswers, url } from "@/mocks/responses";
+import { neverResponds, staysLoading, url } from "@/mocks/responses";
 
 const health = url("/health");
 
@@ -14,5 +14,8 @@ export const healthHandlers = {
     ),
   ),
   unreachable: http.get(health, () => HttpResponse.error()),
-  checking: http.get(health, neverAnswers),
+  /** The first check stays unanswered: the banner shows nothing for as long as it lasts. */
+  checking: http.get(health, staysLoading()),
+  /** The backend never starts answering, so the client gives up after its timeout. */
+  timesOut: http.get(health, neverResponds()),
 };

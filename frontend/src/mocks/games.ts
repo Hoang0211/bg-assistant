@@ -3,7 +3,7 @@ import type { GameCreate, GameRead, GameUpdate } from "@/api/types";
 import { games } from "@/mocks/fixtures";
 import {
   invalidBody,
-  neverAnswers,
+  staysLoading,
   noContent,
   notFound,
   ruleViolation,
@@ -17,23 +17,38 @@ function gameNotFound(gameId: unknown) {
   return notFound(`game ${gameId} does not exist`);
 }
 
+// A new game before the sent fields: the backend answers with every field, null for any not sent.
+const NEW_GAME: Omit<GameRead, "name"> = {
+  id: 100,
+  description: null,
+  is_expansion: false,
+  base_game_id: null,
+  min_players: null,
+  max_players: null,
+  min_age: null,
+  min_play_time_minutes: null,
+  max_play_time_minutes: null,
+  year: null,
+  genres: [],
+  publisher: null,
+  created_at: "2026-12-07T12:00:00Z",
+  updated_at: "2026-12-07T12:00:00Z",
+};
+
 /** Mock answers for `/api/games`, by endpoint; `ok` answers from the fixtures. */
 export const gameHandlers = {
   list: {
     ok: http.get(list, () => HttpResponse.json<GameRead[]>(games)),
     empty: http.get(list, () => HttpResponse.json<GameRead[]>([])),
-    loading: http.get(list, neverAnswers),
+    loading: http.get(list, staysLoading()),
   },
   create: {
     /** Saves nothing: answers with the sent game as if it were stored. */
     ok: http.post<never, GameCreate>(list, async ({ request }) => {
-      const game: GameRead = {
-        ...(await request.json()),
-        id: 100,
-        created_at: "2026-12-07T12:00:00Z",
-        updated_at: "2026-12-07T12:00:00Z",
-      };
-      return HttpResponse.json<GameRead>(game, { status: 201 });
+      return HttpResponse.json<GameRead>(
+        { ...NEW_GAME, ...(await request.json()) },
+        { status: 201 },
+      );
     }),
     invalid: http.post(list, () =>
       invalidBody("name", "String should have at least 1 character", "string_too_short"),
@@ -46,7 +61,7 @@ export const gameHandlers = {
       return game ? HttpResponse.json<GameRead>(game) : gameNotFound(params.gameId);
     }),
     notFound: http.get(one, ({ params }) => gameNotFound(params.gameId)),
-    loading: http.get(one, neverAnswers),
+    loading: http.get(one, staysLoading()),
   },
   update: {
     /** Saves nothing: answers with the fixture game with the sent fields changed. */

@@ -6,10 +6,20 @@ export function url(path: string): string {
   return `${API_URL}/api${path}`;
 }
 
-/** A resolver that never answers, so the UI's loading state stays on screen. */
-export async function neverAnswers(): Promise<never> {
-  await delay("infinite");
-  throw new Error("unreachable");
+/**
+ * A resolver whose answer starts but never finishes: the headers arrive, the body never ends. The
+ * client's timeout only covers the start of an answer, so the UI's loading state stays on screen.
+ */
+export function staysLoading(contentType = "application/json") {
+  return () => new HttpResponse(new ReadableStream(), { headers: { "Content-Type": contentType } });
+}
+
+/** A resolver that never answers at all, so the client's timeout fires after `REQUEST_TIMEOUT_MS`. */
+export function neverResponds() {
+  return async (): Promise<never> => {
+    await delay("infinite");
+    throw new Error("unreachable");
+  };
 }
 
 /** The backend's 404 for a missing game, rulebook or conversation. */

@@ -4,8 +4,13 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { api, API_URL, ApiError, unwrap } from "@/api/client";
+import { chatHandlers } from "@/mocks/chat";
 import { replies } from "@/mocks/fixtures";
+import { gameHandlers } from "@/mocks/games";
 import { handlers } from "@/mocks/handlers";
+import { healthHandlers } from "@/mocks/health";
+import { rulebookHandlers } from "@/mocks/rulebooks";
+import { server } from "@/mocks/server";
 
 // The schema `just gen-types` writes from the backend, so a new endpoint fails the first test.
 const openapi = JSON.parse(
@@ -26,9 +31,43 @@ describe("handlers", () => {
 
     expect(mocked.toSorted()).toEqual(inSchema.toSorted());
   });
+
+  // Once an answer has started, the client's timeout no longer applies, so the loading state lasts.
+  it.each(
+    [
+      healthHandlers.checking,
+      ...[gameHandlers, rulebookHandlers, chatHandlers].flatMap((resource) =>
+        Object.values(resource).flatMap((variants) =>
+          "loading" in variants ? [variants.loading] : [],
+        ),
+      ),
+    ].map((handler) => [handler.info.header, handler]),
+  )("start answering in their loading variant: %s", async (_header, handler) => {
+    server.use(handler);
+    const method = String(handler.info.method);
+
+    // fetch resolves as soon as the headers arrive; a variant that never answers would time out.
+    const response = await fetch(String(handler.info.path).replace(/\/:\w+/g, "/1"), {
+      method,
+      body: method === "GET" ? undefined : "{}",
+    });
+
+    expect(response.status).toBe(200);
+  });
 });
 
 describe("games", () => {
+  it("list the games by name, as the backend does", async () => {
+    const listed = await unwrap(api.GET("/api/games"));
+
+    expect(listed.map((game) => game.name)).toEqual([
+      "Azul",
+      "Catan",
+      "Catan: Seafarers",
+      "Pandemic",
+    ]);
+  });
+
   it("answer a game from the fixtures, and 404 for any other", async () => {
     const game = (id: number) =>
       unwrap(api.GET("/api/games/{game_id}", { params: { path: { game_id: id } } }));
@@ -40,12 +79,28 @@ describe("games", () => {
     });
   });
 
-  it("answer a created game with what was sent", async () => {
+  it("answer a created game with what was sent, and null for every field not sent", async () => {
     const created = await unwrap(
       api.POST("/api/games", { body: { name: "Root", is_expansion: false, genres: ["war"] } }),
     );
 
-    expect(created).toMatchObject({ id: 100, name: "Root", genres: ["war"] });
+    expect(created).toEqual({
+      id: 100,
+      name: "Root",
+      description: null,
+      is_expansion: false,
+      base_game_id: null,
+      min_players: null,
+      max_players: null,
+      min_age: null,
+      min_play_time_minutes: null,
+      max_play_time_minutes: null,
+      year: null,
+      genres: ["war"],
+      publisher: null,
+      created_at: "2026-12-07T12:00:00Z",
+      updated_at: "2026-12-07T12:00:00Z",
+    });
   });
 
   it("answer an update with the fixture game changed", async () => {
@@ -61,14 +116,26 @@ describe("games", () => {
 });
 
 describe("rulebooks", () => {
+  it("list all rulebooks by game name, then file name, as the backend does", async () => {
+    const listed = await unwrap(api.GET("/api/rulebooks"));
+
+    expect(listed.map((rulebook) => rulebook.filename)).toEqual([
+      "azul-rules.pdf",
+      "azul-summary.pdf",
+      "catan-almanac.pdf",
+      "catan-rules.pdf",
+      "seafarers-rules.pdf",
+    ]);
+  });
+
   it("list only the game's rulebooks", async () => {
     const forGame = await unwrap(
       api.GET("/api/games/{game_id}/rulebooks", { params: { path: { game_id: 1 } } }),
     );
 
     expect(forGame.map((rulebook) => rulebook.filename)).toEqual([
-      "catan-rules.pdf",
       "catan-almanac.pdf",
+      "catan-rules.pdf",
     ]);
   });
 
@@ -113,6 +180,34 @@ describe("rulebooks", () => {
 });
 
 describe("chat", () => {
+  it("list the conversations most recently used first, as the backend does", async () => {
+    const listed = await unwrap(api.GET("/api/chat"));
+
+    expect(listed.map((conversation) => conversation.updated_at)).toEqual([
+      "2026-12-05T18:30:00Z",
+      "2026-12-04T20:10:00Z",
+      "2026-12-03T09:15:00Z",
+    ]);
+  });
+
+  it.each([
+    ["on one line", "  Can I trade\n\nwith   the bank? ", "Can I trade with the bank?"],
+    [
+      "cut at a word",
+      "How many resource cards may I keep when another player rolls a seven during their turn?",
+      "How many resource cards may I keep when another player…",
+    ],
+    [
+      "cut without a trailing comma",
+      "Can a road pass through another player's settlement, harbour or robber hex?",
+      "Can a road pass through another player's settlement…",
+    ],
+  ])("title a new conversation with its first message %s", async (_case, message, title) => {
+    const created = await unwrap(api.POST("/api/chat", { body: { message, expansion_ids: [] } }));
+
+    expect(created.title).toBe(title);
+  });
+
   it("stream a reply as server-sent events, with a ping comment to skip", async () => {
     const { data } = await api.POST("/api/chat/{conversation_id}/messages", {
       params: { path: { conversation_id: 3 } },

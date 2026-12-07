@@ -19,12 +19,21 @@ export const DatabaseDown: Story = {
   beforeEach({ msw }) {
     msw.use(healthHandlers.degraded);
   },
+  // Wait for the banner, so the a11y check that runs after play sees it, not an empty canvas.
+  async play({ canvas }) {
+    await expect(await canvas.findByRole("alert", BANNER)).toHaveTextContent(
+      "The backend can't reach the database",
+    );
+  },
 };
 
 /** The backend doesn't answer at all. */
 export const BackendDown: Story = {
   beforeEach({ msw }) {
     msw.use(healthHandlers.unreachable);
+  },
+  async play({ canvas }) {
+    await expect(await canvas.findByRole("alert", BANNER)).toHaveTextContent("isn't responding");
   },
 };
 
@@ -39,7 +48,10 @@ export const AllUp: Story = {
   },
 };
 
-/** The first check hasn't answered yet: the banner renders nothing rather than flash a warning. */
+/**
+ * The first check has started but never finishes: the banner renders nothing rather than flash a
+ * warning, for as long as the story stays open.
+ */
 export const Checking: Story = {
   beforeEach({ msw }) {
     msw.use(healthHandlers.checking);

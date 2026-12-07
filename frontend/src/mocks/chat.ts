@@ -8,7 +8,7 @@ import type {
   ConversationUpdate,
 } from "@/api/types";
 import { conversationDetails, conversations, replies } from "@/mocks/fixtures";
-import { neverAnswers, noContent, notFound, ruleViolation, url } from "@/mocks/responses";
+import { staysLoading, noContent, notFound, ruleViolation, url } from "@/mocks/responses";
 
 const list = url("/chat");
 const one = url("/chat/:conversationId");
@@ -53,19 +53,35 @@ function replyWith(events: ChatEvent[]) {
   );
 }
 
+// The backend's `conversation_title_length`.
+const TITLE_LENGTH = 60;
+
+/** The backend's `conversation_title`: the message on one line, cut at a word, ending with "…". */
+function conversationTitle(message: string) {
+  const text = message.trim().split(/\s+/).join(" ");
+  if (text.length <= TITLE_LENGTH) {
+    return text;
+  }
+  let cut = text.slice(0, TITLE_LENGTH - 1);
+  if (text[TITLE_LENGTH - 1] !== " " && cut.includes(" ")) {
+    cut = cut.slice(0, cut.lastIndexOf(" "));
+  }
+  return cut.replace(/[ ,.;:]+$/, "") + "…";
+}
+
 /** Mock answers for `/api/chat`, by endpoint; `ok` answers from the fixtures. */
 export const chatHandlers = {
   list: {
     ok: http.get(list, () => HttpResponse.json<ConversationRead[]>(conversations)),
     empty: http.get(list, () => HttpResponse.json<ConversationRead[]>([])),
-    loading: http.get(list, neverAnswers),
+    loading: http.get(list, staysLoading()),
   },
   create: {
     /** Saves nothing: answers with a new conversation titled with the first message. */
     ok: http.post<never, ConversationCreate>(list, async ({ request }) => {
       const { message } = await request.json();
       return HttpResponse.json<ConversationRead>(
-        { id: 100, title: message, updated_at: "2026-12-07T12:00:00Z" },
+        { id: 100, title: conversationTitle(message), updated_at: "2026-12-07T12:00:00Z" },
         { status: 201 },
       );
     }),
@@ -81,7 +97,7 @@ export const chatHandlers = {
         : conversationNotFound(params.conversationId);
     }),
     notFound: http.get(one, ({ params }) => conversationNotFound(params.conversationId)),
-    loading: http.get(one, neverAnswers),
+    loading: http.get(one, staysLoading()),
   },
   rename: {
     /** Saves nothing: answers with the fixture conversation under its new title. */
@@ -113,7 +129,7 @@ export const chatHandlers = {
     error: replyWith(replies.error),
     cutOff: replyWith(replies.cutOff),
     notFound: http.post(messages, ({ params }) => conversationNotFound(params.conversationId)),
-    loading: http.post(messages, neverAnswers),
+    loading: http.post(messages, staysLoading("text/event-stream")),
   },
   setScope: {
     /** Saves nothing: answers with the sent scope, as the backend does. */

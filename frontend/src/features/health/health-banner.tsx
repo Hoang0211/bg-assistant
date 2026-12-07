@@ -10,13 +10,21 @@ export const HEALTHY_POLL_MS = 30_000;
 /** How often to check while something is down, so the banner goes soon after it's fixed. */
 export const FAILING_POLL_MS = 5_000;
 
-/** The backend's health. A 503 still carries the health body, with the database marked unreachable. */
+/** Whether a body is the backend's health answer, not text from something else in the way. */
+function isHealthBody(body: unknown): body is HealthResponse {
+  return typeof body === "object" && body !== null && "status" in body;
+}
+
+/**
+ * The backend's health. Its 503 still carries the health body, with the database marked
+ * unreachable; any other 503, such as a proxy's plain text, means the backend isn't answering.
+ */
 async function fetchHealth(): Promise<HealthResponse> {
   const { data, error, response } = await api.GET("/api/health");
   if (data) {
     return data;
   }
-  if (response.status === 503 && error) {
+  if (response.status === 503 && isHealthBody(error)) {
     return error;
   }
   throw new ApiError(response.status, error);

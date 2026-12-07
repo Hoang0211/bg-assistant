@@ -11,6 +11,14 @@ function renderAt(pathname: string) {
   return within(screen.getByRole("navigation", { name: "Main" }));
 }
 
+/** Each link marked current, with how: `aria-current` is "page" or "true". */
+function currentLinks(nav: ReturnType<typeof renderAt>) {
+  return nav
+    .getAllByRole("link")
+    .filter((link) => link.hasAttribute("aria-current"))
+    .map((link) => [link.textContent, link.getAttribute("aria-current")]);
+}
+
 describe("SiteHeader", () => {
   it("links each section to its page", () => {
     const nav = renderAt("/");
@@ -22,20 +30,27 @@ describe("SiteHeader", () => {
 
   it.each([
     ["/", "Chat"],
-    ["/chat/12", "Chat"],
     ["/games", "Games"],
-    ["/games/3/edit", "Games"],
     ["/rulebooks", "Rulebooks"],
-  ])("marks the section of %s as the current page", (pathname, section) => {
+  ])("marks the section on its own page %s as the current page", (pathname, section) => {
     const nav = renderAt(pathname);
 
-    const current = nav.getAllByRole("link", { current: "page" });
-    expect(current.map((link) => link.textContent)).toEqual([section]);
+    expect(currentLinks(nav)).toEqual([[section, "page"]]);
+  });
+
+  it.each([
+    ["/chat", "Chat"],
+    ["/chat/12", "Chat"],
+    ["/games/3/edit", "Games"],
+  ])("marks the section of %s as current, but not as the current page", (pathname, section) => {
+    const nav = renderAt(pathname);
+
+    expect(currentLinks(nav)).toEqual([[section, "true"]]);
   });
 
   it("marks no section on a page outside them", () => {
     const nav = renderAt("/no-such-page");
 
-    expect(nav.queryAllByRole("link", { current: "page" })).toEqual([]);
+    expect(currentLinks(nav)).toEqual([]);
   });
 });
