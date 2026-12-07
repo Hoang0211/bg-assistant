@@ -7,6 +7,8 @@ import { handlers } from "@/mocks/handlers";
 
 const preview: Preview = {
   parameters: {
+    // Mock the App Router's hooks (usePathname, useRouter); a story sets its URL with nextjs.navigation.
+    nextjs: { appDirectory: true },
     controls: {
       matchers: {
         color: /(background|color)$/i,

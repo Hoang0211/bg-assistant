@@ -83,9 +83,9 @@ bg-assistant/
 │  └─ tests/              unit/, integration/, fixtures/ (small sample PDFs)
 ├─ frontend/
 │  ├─ src/                all frontend code (the @/ import alias points here)
-│  │  ├─ app/             routes: games/, games/[id]/, games/[id]/edit/, games/new/, rulebooks/, chat/,
-│  │  │                   chat/[conversationId]/
-│  │  ├─ components/ui/   shadcn components
+│  │  ├─ app/             routes: / (a new chat), games/, games/[id]/, games/[id]/edit/, games/new/,
+│  │  │                   rulebooks/, chat/[conversationId]/ (/chat redirects to /)
+│  │  ├─ components/      site-header.tsx (the app's navigation); ui/: shadcn components
 │  │  ├─ features/        health/, games/, rulebooks/, chat/ (stories and tests next to each component)
 │  │  ├─ api/             generated types (schema.d.ts) and fetch clients
 │  │  └─ mocks/           MSW handlers shared by Storybook, Vitest and dev

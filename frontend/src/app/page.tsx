@@ -1,31 +1,16 @@
-import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { HealthStatus } from "@/features/health/health-status";
+import type { Metadata } from "next";
 
-export default function HomePage() {
+export const metadata: Metadata = { title: "Chat" };
+
+/** A new chat. Milestone 9 puts the chat input here. */
+export default function NewChatPage() {
   return (
-    <main className="flex flex-1 items-center justify-center p-6">
-      <Card className="w-full max-w-md">
-        <CardHeader>
-          <CardTitle>Board Game Assistant</CardTitle>
-          <CardDescription>
-            Add your board game rulebooks, then ask questions about the rules.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <HealthStatus />
-        </CardContent>
-        <CardFooter>
-          <Button>Add a game</Button>
-        </CardFooter>
-      </Card>
-    </main>
+    <>
+      <h1 className="font-heading text-2xl font-semibold">Chat</h1>
+      <p className="text-muted-foreground mt-2">
+        Ask a rules question about a game in your library, or get a recommendation for game night.
+        The chat is coming soon.
+      </p>
+    </>
   );
 }
