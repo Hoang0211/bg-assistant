@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
-export const metadata: Metadata = { title: "Chat" };
+// The layout's title template skips a page in its own folder, so this one spells it out.
+export const metadata: Metadata = { title: { absolute: "Chat · Board Game Assistant" } };
 
 /** A new chat. Milestone 9 puts the chat input here. */
 export default function NewChatPage() {
