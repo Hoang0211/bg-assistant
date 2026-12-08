@@ -256,15 +256,20 @@ describe("rulebooks", () => {
       "<!-- page 2 -->\n",
       "<!-- page 2 --> Roll.\n",
     );
+    const indented = rulebookMarkdown[1].replace("<!-- page 2 -->", "  <!-- page 2 -->");
     const renumbered = rulebookMarkdown[1].replace("<!-- page 2 -->", "<!-- page 3 -->");
-    // The backend's reader still starts a page at a marker with trailing spaces.
-    const extraPage = `${rulebookMarkdown[1]}\n<!-- page 17 --> \n\nVariants.\n`;
+    // The backend's reader still starts a page at a marker with trailing whitespace, any line end.
+    const extraPage = `${rulebookMarkdown[1]}\r\n<!-- page 17 -->\u00a0\r\n\r\nVariants.\r\n`;
+    // Python's `splitlines()` also ends a line at a lone carriage return.
+    const extraPageAfterCr = `${rulebookMarkdown[1]}Variants.\r<!-- page 17 -->\n`;
 
     await expect(saveMarkdown(1, "<!-- page 1 -->\n")).rejects.toMatchObject(missingPage);
     await expect(saveMarkdown(1, joined)).rejects.toMatchObject(missingPage);
     await expect(saveMarkdown(1, followedByText)).rejects.toMatchObject(missingPage);
+    await expect(saveMarkdown(1, indented)).rejects.toMatchObject(missingPage);
     await expect(saveMarkdown(1, renumbered)).rejects.toMatchObject(missingPage);
     await expect(saveMarkdown(1, extraPage)).rejects.toMatchObject(missingPage);
+    await expect(saveMarkdown(1, extraPageAfterCr)).rejects.toMatchObject(missingPage);
   });
 
   it("refuse an ingest for a rulebook already being ingested", async () => {

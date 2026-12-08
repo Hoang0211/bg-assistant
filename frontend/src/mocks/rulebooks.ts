@@ -34,14 +34,19 @@ function missingPage(pageCount: number) {
   );
 }
 
+// The line breaks Python's `str.splitlines()` splits at, as the backend reads the Markdown.
+const LINE_BREAK = /\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/;
+
 /**
- * Whether each page's `<!-- page N -->` line is there on its own (trailing spaces allowed, as the
- * backend allows them), 1 to the page count in order.
+ * Whether each page's `<!-- page N -->` line is there, alone on its line but for trailing
+ * whitespace, 1 to the page count in order: the backend's check.
  */
 function hasEveryPage(text: string, pageCount: number) {
-  const pages = [...text.matchAll(/^<!-- page (\d+) -->[ \t]*$/gm)].map((match) =>
-    Number(match[1]),
-  );
+  const pages = text
+    .split(LINE_BREAK)
+    .map((line) => /^<!-- page (\d+) -->$/.exec(line.trimEnd()))
+    .filter((match) => match !== null)
+    .map((match) => Number(match[1]));
   return pages.length === pageCount && pages.every((page, index) => page === index + 1);
 }
 
