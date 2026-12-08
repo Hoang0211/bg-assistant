@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ApiError } from "@/api/client";
+import { ApiError, NetworkError } from "@/api/client";
 import { createQueryClient, retryOnceUnlessRefused, STALE_TIME_MS } from "@/lib/query-client";
 
 describe("createQueryClient", () => {
@@ -21,7 +21,7 @@ describe("retryOnceUnlessRefused", () => {
 
   it.each([
     ["a server error", new ApiError(500, undefined)],
-    ["an unreachable backend", new TypeError("Failed to fetch")],
+    ["an unreachable backend", new NetworkError(new TypeError("Failed to fetch"))],
     ["a timeout", new DOMException("The backend didn't answer in time.", "TimeoutError")],
   ])("retries %s once", (_case, error) => {
     expect(retryOnceUnlessRefused(0, error)).toBe(true);

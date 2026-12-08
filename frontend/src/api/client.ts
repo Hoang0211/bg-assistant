@@ -6,6 +6,17 @@ export const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000
 /** How long the backend has to start answering. A streamed body, like a chat reply, may run longer. */
 export const REQUEST_TIMEOUT_MS = 10_000;
 
+/**
+ * A request that got no answer at all: the backend isn't running, or the connection failed. fetch
+ * reports this as a plain TypeError, like a bug in our own code, so the client labels it.
+ */
+export class NetworkError extends Error {
+  constructor(cause: unknown) {
+    super("Can't reach the backend. Check that it's running, then try again.", { cause });
+    this.name = "NetworkError";
+  }
+}
+
 async function fetchWithTimeout(request: Request): Promise<Response> {
   const timeout = new AbortController();
   const timer = setTimeout(
@@ -17,6 +28,12 @@ async function fetchWithTimeout(request: Request): Promise<Response> {
     return await globalThis.fetch(request, {
       signal: AbortSignal.any([request.signal, timeout.signal]),
     });
+  } catch (error) {
+    // The timeout and the caller's cancel reject with their own reason, which stays as it is.
+    if (timeout.signal.aborted || request.signal.aborted) {
+      throw error;
+    }
+    throw new NetworkError(error);
   } finally {
     // The answer has started: the body may stream for as long as it needs.
     clearTimeout(timer);
