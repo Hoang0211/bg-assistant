@@ -151,6 +151,39 @@ export const rulebooks: RulebookRead[] = [
   },
 ];
 
+/** Markdown as the parser stores it: a `<!-- page N -->` line before each page, a blank page bare. */
+function byPage(pages: string[]): string {
+  return pages
+    .map((text, index) => `<!-- page ${index + 1} -->\n${text ? `\n${text}\n` : ""}`)
+    .join("\n");
+}
+
+const ROBBER_RULE =
+  "When a 7 is rolled, nobody collects resources. Every player with more than 7 cards discards " +
+  "half of them, then you move the robber to a new hex and steal a card from a player there.";
+
+/** Each ready rulebook's Markdown, by rulebook id; the others have none to show yet. */
+export const rulebookMarkdown: Record<number, string> = {
+  1: byPage(
+    Array.from({ length: 16 }, (_, index) => {
+      const page = index + 1;
+      if (page === 1) {
+        return "# Catan\n\n## Components\n\n- 19 terrain hexes\n- 95 resource cards";
+      }
+      if (page === 8) {
+        return `## Turn Overview\n\n### Rolling a 7\n\n${ROBBER_RULE}`;
+      }
+      return `## Section ${page}\n\nThe rules on page ${page}.`;
+    }),
+  ),
+  // Page 8 is the blank back cover its parse report warns about.
+  3: byPage([
+    "# Catan: Seafarers\n\n## Ships\n\nA ship is built on an edge between a sea hex and another hex.",
+    ...Array.from({ length: 6 }, (_, index) => `## Scenario ${index + 1}\n\nSet up the islands.`),
+    "",
+  ]),
+};
+
 function card(game: GameRead): GameCard {
   return {
     id: game.id,

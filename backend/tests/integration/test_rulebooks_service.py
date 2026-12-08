@@ -12,14 +12,19 @@ from app.schemas.rulebooks import RulebookUpdate
 from app.services.games import create_game
 from app.services.rulebooks import (
     DuplicateRulebookError,
+    InvalidMarkdownError,
     InvalidMoveError,
     RulebookNotFoundError,
+    RulebookQueuedError,
     RulebookTooLargeError,
     add_rulebook,
     delete_rulebook,
     get_rulebook,
     list_rulebooks,
+    queue_ingestion,
+    update_markdown,
     update_rulebook,
+    whole_markdown,
 )
 from tests.helpers import make_pdf
 
@@ -241,3 +246,141 @@ async def test_delete_rulebook_succeeds_when_its_file_is_already_gone(
     await delete_rulebook(db_session, rulebook, tmp_path)
 
     assert await db_session.get(Rulebook, rulebook_id) is None
+
+
+TWO_PAGES = "<!-- page 1 -->\n\n# Setup\n\n<!-- page 2 -->\n\n# Scoring\n"
+FIRST_PAGE = "<!-- page 1 -->\n\n# Setup\n"
+
+
+async def add_parsed_rulebook(
+    session: AsyncSession,
+    tmp_path: Path,
+    markdown: str | None = TWO_PAGES,
+    status: RulebookStatus = RulebookStatus.READY,
+    error: str | None = None,
+) -> Rulebook:
+    """A two-page rulebook whose ingestion ended with this Markdown, status and error."""
+    rulebook = await add_rulebook(
+        session, await add_game(session), "rules.pdf", make_pdf(2), tmp_path
+    )
+    rulebook.markdown = markdown
+    rulebook.status = status
+    rulebook.error = error
+    await session.commit()
+    return rulebook
+
+
+@pytest.mark.parametrize(
+    ("markdown", "whole"),
+    [(TWO_PAGES, TWO_PAGES), (FIRST_PAGE, None), (None, None)],
+    ids=["every page", "page 1 of 2", "none"],
+)
+async def test_whole_markdown_returns_only_markdown_with_every_page(
+    db_session: AsyncSession, tmp_path: Path, markdown: str | None, whole: str | None
+) -> None:
+    rulebook = await add_parsed_rulebook(db_session, tmp_path, markdown)
+
+    assert whole_markdown(rulebook) == whole
+
+
+async def test_update_markdown_replaces_it_and_marks_the_rulebook_to_be_ingested(
+    db_session: AsyncSession, tmp_path: Path
+) -> None:
+    rulebook = await add_parsed_rulebook(
+        db_session, tmp_path, TWO_PAGES, RulebookStatus.FAILED, "the embedding model couldn't load"
+    )
+    edited = TWO_PAGES.replace("# Scoring", "# Scoring\n\nThe most points wins.")
+
+    await update_markdown(db_session, rulebook, edited)
+
+    await db_session.refresh(rulebook)
+    assert (rulebook.markdown, rulebook.status, rulebook.error) == (
+        edited,
+        RulebookStatus.UPLOADED,
+        None,
+    )
+
+
+@pytest.mark.parametrize("status", [RulebookStatus.UPLOADED, RulebookStatus.PROCESSING])
+async def test_update_markdown_rejects_a_rulebook_queued_or_being_ingested(
+    db_session: AsyncSession, tmp_path: Path, status: RulebookStatus
+) -> None:
+    rulebook = await add_parsed_rulebook(db_session, tmp_path, status=status)
+
+    with pytest.raises(RulebookQueuedError, match="already queued or being ingested"):
+        await update_markdown(db_session, rulebook, TWO_PAGES.replace("Setup", "Set-up"))
+
+    assert rulebook.markdown == TWO_PAGES
+
+
+@pytest.mark.parametrize("stored", [None, FIRST_PAGE], ids=["none", "page 1 of 2"])
+async def test_update_markdown_rejects_a_rulebook_without_markdown_for_every_page(
+    db_session: AsyncSession, tmp_path: Path, stored: str | None
+) -> None:
+    rulebook = await add_parsed_rulebook(db_session, tmp_path, stored, RulebookStatus.FAILED)
+
+    with pytest.raises(InvalidMarkdownError, match="no Markdown to edit until its parse finishes"):
+        await update_markdown(db_session, rulebook, TWO_PAGES)
+
+    assert rulebook.markdown == stored
+
+
+@pytest.mark.parametrize(
+    "edited",
+    [
+        FIRST_PAGE,
+        "<!-- page 2 -->\n\n# Scoring\n\n<!-- page 1 -->\n\n# Setup\n",
+        "# Setup\n\n# Scoring\n",
+    ],
+    ids=["page 2 missing", "out of order", "no page lines"],
+)
+async def test_update_markdown_rejects_markdown_without_each_page_line_in_order(
+    db_session: AsyncSession, tmp_path: Path, edited: str
+) -> None:
+    rulebook = await add_parsed_rulebook(db_session, tmp_path)
+
+    with pytest.raises(InvalidMarkdownError, match=r"<!-- page 1 --> to <!-- page 2 -->, in order"):
+        await update_markdown(db_session, rulebook, edited)
+
+    assert (rulebook.markdown, rulebook.status) == (TWO_PAGES, RulebookStatus.READY)
+
+
+@pytest.mark.parametrize("stored", [TWO_PAGES, FIRST_PAGE], ids=["every page", "page 1 of 2"])
+async def test_queue_ingestion_keeps_the_markdown_to_reuse_or_finish(
+    db_session: AsyncSession, tmp_path: Path, stored: str
+) -> None:
+    rulebook = await add_parsed_rulebook(
+        db_session, tmp_path, stored, RulebookStatus.FAILED, "the connection dropped"
+    )
+
+    await queue_ingestion(db_session, rulebook, reparse=False)
+
+    await db_session.refresh(rulebook)
+    assert (rulebook.markdown, rulebook.status, rulebook.error) == (
+        stored,
+        RulebookStatus.UPLOADED,
+        None,
+    )
+
+
+async def test_queue_ingestion_with_reparse_drops_the_markdown(
+    db_session: AsyncSession, tmp_path: Path
+) -> None:
+    rulebook = await add_parsed_rulebook(db_session, tmp_path)
+
+    await queue_ingestion(db_session, rulebook, reparse=True)
+
+    await db_session.refresh(rulebook)
+    assert (rulebook.markdown, rulebook.status) == (None, RulebookStatus.UPLOADED)
+
+
+@pytest.mark.parametrize("status", [RulebookStatus.UPLOADED, RulebookStatus.PROCESSING])
+async def test_queue_ingestion_rejects_a_rulebook_queued_or_being_ingested(
+    db_session: AsyncSession, tmp_path: Path, status: RulebookStatus
+) -> None:
+    rulebook = await add_parsed_rulebook(db_session, tmp_path, status=status)
+
+    with pytest.raises(RulebookQueuedError, match="already queued or being ingested"):
+        await queue_ingestion(db_session, rulebook, reparse=True)
+
+    assert rulebook.markdown == TWO_PAGES

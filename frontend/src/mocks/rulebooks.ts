@@ -1,6 +1,6 @@
 import { http, HttpResponse } from "msw";
-import type { RulebookRead, RulebookUpdate } from "@/api/types";
-import { games, rulebooks } from "@/mocks/fixtures";
+import type { RulebookMarkdown, RulebookRead, RulebookUpdate } from "@/api/types";
+import { games, rulebookMarkdown, rulebooks } from "@/mocks/fixtures";
 import { samplePdf } from "@/mocks/pdf";
 import { noContent, notFound, ruleViolation, staysLoading, url } from "@/mocks/responses";
 
@@ -8,6 +8,8 @@ const gameRulebooks = url("/games/:gameId/rulebooks");
 const all = url("/rulebooks");
 const one = url("/rulebooks/:rulebookId");
 const file = url("/rulebooks/:rulebookId/file");
+const markdown = url("/rulebooks/:rulebookId/markdown");
+const ingest = url("/rulebooks/:rulebookId/ingest");
 
 function findRulebook(rulebookId: unknown) {
   return rulebooks.find((rulebook) => rulebook.id === Number(rulebookId));
@@ -15,6 +17,26 @@ function findRulebook(rulebookId: unknown) {
 
 function rulebookNotFound(rulebookId: unknown) {
   return notFound(`rulebook ${rulebookId} does not exist`);
+}
+
+const QUEUED = "the rulebook is already queued or being ingested";
+
+/**
+ * The fixture rulebook queued to be ingested again, as a Markdown save or an ingest answers; one
+ * already queued or being ingested is refused, as the backend refuses it.
+ */
+function queueAgain(rulebookId: unknown, status = 200) {
+  const rulebook = findRulebook(rulebookId);
+  if (!rulebook) {
+    return rulebookNotFound(rulebookId);
+  }
+  if (rulebook.status === "uploaded" || rulebook.status === "processing") {
+    return ruleViolation(QUEUED);
+  }
+  return HttpResponse.json<RulebookRead>(
+    { ...rulebook, status: "uploaded", error: null },
+    { status },
+  );
 }
 
 /** Mock answers for the rulebook endpoints, by endpoint; `ok` answers from the fixtures. */
@@ -108,5 +130,36 @@ export const rulebookHandlers = {
   delete: {
     ok: http.delete(one, noContent),
     notFound: http.delete(one, ({ params }) => rulebookNotFound(params.rulebookId)),
+  },
+  markdown: {
+    /** A ready rulebook's Markdown, and null for one whose pages aren't all parsed yet. */
+    ok: http.get(markdown, ({ params }) => {
+      const rulebook = findRulebook(params.rulebookId);
+      if (!rulebook) {
+        return rulebookNotFound(params.rulebookId);
+      }
+      return HttpResponse.json<RulebookMarkdown>({
+        markdown: rulebookMarkdown[rulebook.id] ?? null,
+      });
+    }),
+    notFound: http.get(markdown, ({ params }) => rulebookNotFound(params.rulebookId)),
+    loading: http.get(markdown, staysLoading()),
+  },
+  updateMarkdown: {
+    /** Saves nothing: answers with the rulebook queued to be ingested from the sent Markdown. */
+    ok: http.put(markdown, ({ params }) => queueAgain(params.rulebookId)),
+    missingPage: http.put(markdown, ({ params }) => {
+      const pageCount = findRulebook(params.rulebookId)?.page_count ?? 1;
+      return ruleViolation(
+        "the Markdown must keep one line for each page, from <!-- page 1 --> to " +
+          `<!-- page ${pageCount} -->, in order`,
+      );
+    }),
+    queued: http.put(markdown, () => ruleViolation(QUEUED)),
+  },
+  ingest: {
+    /** Saves nothing: answers with the rulebook queued, as Retry and Parse again both do. */
+    ok: http.post(ingest, ({ params }) => queueAgain(params.rulebookId, 202)),
+    queued: http.post(ingest, () => ruleViolation(QUEUED)),
   },
 };

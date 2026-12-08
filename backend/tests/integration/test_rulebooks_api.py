@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_ingestion_worker
 from app.config import get_settings
-from app.db.models import Rulebook
+from app.db.models import Rulebook, RulebookStatus
 from app.main import app
 from tests.helpers import make_pdf, post_game
 
@@ -277,3 +277,164 @@ async def test_delete_rulebook_returns_404_for_an_unknown_id(api_client: AsyncCl
 
     assert response.status_code == 404
     assert response.json() == {"detail": "rulebook 999 does not exist"}
+
+
+TWO_PAGES = "<!-- page 1 -->\n\n# Setup\n\n<!-- page 2 -->\n\n# Scoring\n"
+
+
+async def add_parsed_rulebook(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    markdown: str | None = TWO_PAGES,
+    status: RulebookStatus = RulebookStatus.READY,
+) -> dict[str, Any]:
+    """A two-page rulebook whose ingestion ended with this Markdown and status."""
+    game = await post_game(client)
+    rulebook = await add_rulebook(client, game["id"], make_pdf(2))
+    stored = await db_session.get(Rulebook, rulebook["id"])
+    assert stored is not None
+    stored.markdown = markdown
+    stored.status = status
+    await db_session.flush()
+    return rulebook
+
+
+async def test_get_rulebook_markdown_returns_200_with_the_markdown(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    rulebook = await add_parsed_rulebook(api_client, db_session)
+
+    response = await api_client.get(f"/api/rulebooks/{rulebook['id']}/markdown")
+
+    assert response.status_code == 200
+    assert response.json() == {"markdown": TWO_PAGES}
+
+
+async def test_get_rulebook_markdown_returns_null_until_every_page_is_parsed(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    rulebook = await add_parsed_rulebook(
+        api_client, db_session, "<!-- page 1 -->\n\n# Setup\n", RulebookStatus.PROCESSING
+    )
+
+    response = await api_client.get(f"/api/rulebooks/{rulebook['id']}/markdown")
+
+    assert response.status_code == 200
+    assert response.json() == {"markdown": None}
+
+
+async def test_get_rulebook_markdown_returns_404_for_an_unknown_id(api_client: AsyncClient) -> None:
+    response = await api_client.get("/api/rulebooks/999/markdown")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "rulebook 999 does not exist"}
+
+
+async def test_put_rulebook_markdown_returns_200_and_queues_the_rulebook(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    rulebook = await add_parsed_rulebook(api_client, db_session)
+    worker = RecordingWorker()
+    app.dependency_overrides[get_ingestion_worker] = lambda: worker
+    edited = TWO_PAGES.replace("# Scoring", "# Scoring\n\nThe most points wins.")
+
+    response = await api_client.put(
+        f"/api/rulebooks/{rulebook['id']}/markdown", json={"markdown": edited}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "uploaded"
+    assert worker.queued == [rulebook["id"]]
+    stored = await api_client.get(f"/api/rulebooks/{rulebook['id']}/markdown")
+    assert stored.json() == {"markdown": edited}
+
+
+async def test_put_rulebook_markdown_returns_404_for_an_unknown_id(api_client: AsyncClient) -> None:
+    response = await api_client.put("/api/rulebooks/999/markdown", json={"markdown": TWO_PAGES})
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "rulebook 999 does not exist"}
+
+
+async def test_put_rulebook_markdown_returns_422_for_markdown_missing_a_page(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    rulebook = await add_parsed_rulebook(api_client, db_session)
+    worker = RecordingWorker()
+    app.dependency_overrides[get_ingestion_worker] = lambda: worker
+
+    response = await api_client.put(
+        f"/api/rulebooks/{rulebook['id']}/markdown",
+        json={"markdown": "<!-- page 1 -->\n\n# Setup\n"},
+    )
+
+    assert response.status_code == 422
+    assert response.json() == {
+        "detail": "the Markdown must keep one line for each page, from <!-- page 1 --> to "
+        "<!-- page 2 -->, in order"
+    }
+    assert worker.queued == []
+    stored = await api_client.get(f"/api/rulebooks/{rulebook['id']}/markdown")
+    assert stored.json() == {"markdown": TWO_PAGES}
+
+
+async def test_put_rulebook_markdown_returns_422_while_the_rulebook_is_queued(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    rulebook = await add_parsed_rulebook(api_client, db_session, status=RulebookStatus.UPLOADED)
+
+    response = await api_client.put(
+        f"/api/rulebooks/{rulebook['id']}/markdown", json={"markdown": TWO_PAGES}
+    )
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": "the rulebook is already queued or being ingested"}
+
+
+async def test_post_rulebook_ingest_returns_202_and_queues_the_rulebook_with_its_markdown(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    rulebook = await add_parsed_rulebook(api_client, db_session, status=RulebookStatus.FAILED)
+    worker = RecordingWorker()
+    app.dependency_overrides[get_ingestion_worker] = lambda: worker
+
+    response = await api_client.post(f"/api/rulebooks/{rulebook['id']}/ingest", json={})
+
+    assert response.status_code == 202
+    assert response.json()["status"] == "uploaded"
+    assert worker.queued == [rulebook["id"]]
+    stored = await api_client.get(f"/api/rulebooks/{rulebook['id']}/markdown")
+    assert stored.json() == {"markdown": TWO_PAGES}
+
+
+async def test_post_rulebook_ingest_with_reparse_drops_the_markdown(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    rulebook = await add_parsed_rulebook(api_client, db_session)
+
+    response = await api_client.post(
+        f"/api/rulebooks/{rulebook['id']}/ingest", json={"reparse": True}
+    )
+
+    assert response.status_code == 202
+    stored = await api_client.get(f"/api/rulebooks/{rulebook['id']}/markdown")
+    assert stored.json() == {"markdown": None}
+
+
+async def test_post_rulebook_ingest_returns_404_for_an_unknown_id(api_client: AsyncClient) -> None:
+    response = await api_client.post("/api/rulebooks/999/ingest", json={})
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "rulebook 999 does not exist"}
+
+
+async def test_post_rulebook_ingest_returns_422_while_the_rulebook_is_queued(
+    api_client: AsyncClient,
+) -> None:
+    game = await post_game(api_client)
+    rulebook = await add_rulebook(api_client, game["id"], make_pdf(1))  # just uploaded
+
+    response = await api_client.post(f"/api/rulebooks/{rulebook['id']}/ingest", json={})
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": "the rulebook is already queued or being ingested"}

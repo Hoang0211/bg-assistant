@@ -3,7 +3,14 @@ from fastapi.responses import FileResponse
 
 from app.api.deps import IngestionWorkerDep, SessionDep, UploadDirDep
 from app.db.models import Rulebook
-from app.schemas.rulebooks import ParseReportRead, RulebookRead, RulebookUpdate
+from app.schemas.rulebooks import (
+    ParseReportRead,
+    RulebookIngest,
+    RulebookMarkdown,
+    RulebookMarkdownUpdate,
+    RulebookRead,
+    RulebookUpdate,
+)
 from app.services import games as games_service
 from app.services import rulebooks as rulebooks_service
 
@@ -99,3 +106,44 @@ async def delete_rulebook(rulebook_id: int, session: SessionDep, upload_dir: Upl
     """Delete a rulebook and its stored PDF."""
     rulebook = await rulebooks_service.get_rulebook(session, rulebook_id)
     await rulebooks_service.delete_rulebook(session, rulebook, upload_dir)
+
+
+@router.get("/rulebooks/{rulebook_id}/markdown")
+async def get_rulebook_markdown(rulebook_id: int, session: SessionDep) -> RulebookMarkdown:
+    """Return the rulebook's Markdown, or null until every page is parsed."""
+    rulebook = await rulebooks_service.get_rulebook(session, rulebook_id)
+
+    return RulebookMarkdown(markdown=rulebooks_service.whole_markdown(rulebook))
+
+
+@router.put("/rulebooks/{rulebook_id}/markdown")
+async def update_rulebook_markdown(
+    rulebook_id: int,
+    data: RulebookMarkdownUpdate,
+    session: SessionDep,
+    worker: IngestionWorkerDep,
+) -> RulebookRead:
+    """Replace the rulebook's Markdown and queue it, so its chunks are rebuilt from it for free."""
+    rulebook = await rulebooks_service.get_rulebook(session, rulebook_id)
+    rulebook = await rulebooks_service.update_markdown(session, rulebook, data.markdown)
+    worker.enqueue(rulebook.id)
+    game = await games_service.get_game(session, rulebook.game_id)
+
+    return _to_read(rulebook, game.name)
+
+
+@router.post("/rulebooks/{rulebook_id}/ingest", status_code=status.HTTP_202_ACCEPTED)
+async def queue_rulebook_ingestion(
+    rulebook_id: int, data: RulebookIngest, session: SessionDep, worker: IngestionWorkerDep
+) -> RulebookRead:
+    """Queue the rulebook to be ingested again.
+
+    Its stored Markdown is reused, or finished from the first missing page, so only pages not yet
+    parsed are paid for; with `reparse`, the model reads every page again.
+    """
+    rulebook = await rulebooks_service.get_rulebook(session, rulebook_id)
+    rulebook = await rulebooks_service.queue_ingestion(session, rulebook, data.reparse)
+    worker.enqueue(rulebook.id)
+    game = await games_service.get_game(session, rulebook.game_id)
+
+    return _to_read(rulebook, game.name)

@@ -164,6 +164,53 @@ export interface paths {
         patch: operations["update_rulebook_api_rulebooks__rulebook_id__patch"];
         trace?: never;
     };
+    "/api/rulebooks/{rulebook_id}/markdown": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Rulebook Markdown
+         * @description Return the rulebook's Markdown, or null until every page is parsed.
+         */
+        get: operations["get_rulebook_markdown_api_rulebooks__rulebook_id__markdown_get"];
+        /**
+         * Update Rulebook Markdown
+         * @description Replace the rulebook's Markdown and queue it, so its chunks are rebuilt from it for free.
+         */
+        put: operations["update_rulebook_markdown_api_rulebooks__rulebook_id__markdown_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/rulebooks/{rulebook_id}/ingest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Queue Rulebook Ingestion
+         * @description Queue the rulebook to be ingested again.
+         *
+         *     Its stored Markdown is reused, or finished from the first missing page, so only pages not yet
+         *     parsed are paid for; with `reparse`, the model reads every page again.
+         */
+        post: operations["queue_rulebook_ingestion_api_rulebooks__rulebook_id__ingest_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/chat": {
         parameters: {
             query?: never;
@@ -690,6 +737,35 @@ export interface components {
             route: "recommendation" | "rules_question" | "other";
         };
         /**
+         * RulebookIngest
+         * @description Body for ingesting a rulebook again.
+         */
+        RulebookIngest: {
+            /**
+             * Reparse
+             * @default false
+             */
+            reparse: boolean;
+        };
+        /**
+         * RulebookMarkdown
+         * @description A rulebook's Markdown, with a `<!-- page N -->` line before each page.
+         *
+         *     Null until every page is parsed: a parse stopped partway leaves only a copy to resume from.
+         */
+        RulebookMarkdown: {
+            /** Markdown */
+            markdown: string | null;
+        };
+        /**
+         * RulebookMarkdownUpdate
+         * @description Body for replacing a rulebook's Markdown; it must keep each page's line, in order.
+         */
+        RulebookMarkdownUpdate: {
+            /** Markdown */
+            markdown: string;
+        };
+        /**
          * RulebookRead
          * @description A rulebook as returned by the API, with its game's current name.
          */
@@ -1166,6 +1242,107 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RulebookRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_rulebook_markdown_api_rulebooks__rulebook_id__markdown_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rulebook_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RulebookMarkdown"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_rulebook_markdown_api_rulebooks__rulebook_id__markdown_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rulebook_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RulebookMarkdownUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RulebookRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    queue_rulebook_ingestion_api_rulebooks__rulebook_id__ingest_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rulebook_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RulebookIngest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };

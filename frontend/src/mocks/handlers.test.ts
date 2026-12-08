@@ -182,6 +182,71 @@ describe("rulebooks", () => {
     expect(data).toMatch(/^%PDF-1\.4\n/);
     expect(data).toContain("/Count 16 >>");
   });
+
+  function markdownOf(rulebookId: number) {
+    return unwrap(
+      api.GET("/api/rulebooks/{rulebook_id}/markdown", {
+        params: { path: { rulebook_id: rulebookId } },
+      }),
+    );
+  }
+
+  it.each([
+    [1, 16],
+    [3, 8],
+  ])(
+    "answer ready rulebook %i's Markdown with a line for each of its %i pages, in order",
+    async (rulebookId, pageCount) => {
+      const { markdown } = await markdownOf(rulebookId);
+
+      const pages = [...(markdown ?? "").matchAll(/<!-- page (\d+) -->/g)].map((match) =>
+        Number(match[1]),
+      );
+      expect(pages).toEqual(Array.from({ length: pageCount }, (_, index) => index + 1));
+    },
+  );
+
+  it("answer null Markdown for a rulebook whose pages aren't all parsed", async () => {
+    expect(await markdownOf(2)).toEqual({ markdown: null });
+  });
+
+  it("answer a Markdown save and an ingest with the rulebook queued again", async () => {
+    const saved = await unwrap(
+      api.PUT("/api/rulebooks/{rulebook_id}/markdown", {
+        params: { path: { rulebook_id: 1 } },
+        body: { markdown: "<!-- page 1 -->\n" },
+      }),
+    );
+    const retried = await api.POST("/api/rulebooks/{rulebook_id}/ingest", {
+      params: { path: { rulebook_id: 4 } },
+      body: { reparse: false },
+    });
+
+    expect(saved).toMatchObject({ id: 1, status: "uploaded" });
+    expect(retried.response.status).toBe(202);
+    expect(retried.data).toMatchObject({ id: 4, status: "uploaded", error: null });
+  });
+
+  it("refuse a Markdown save and an ingest for a rulebook already being ingested", async () => {
+    const queued = { status: 422, message: "the rulebook is already queued or being ingested" };
+
+    await expect(
+      unwrap(
+        api.PUT("/api/rulebooks/{rulebook_id}/markdown", {
+          params: { path: { rulebook_id: 2 } },
+          body: { markdown: "<!-- page 1 -->\n" },
+        }),
+      ),
+    ).rejects.toMatchObject(queued);
+    await expect(
+      unwrap(
+        api.POST("/api/rulebooks/{rulebook_id}/ingest", {
+          params: { path: { rulebook_id: 2 } },
+          body: { reparse: true },
+        }),
+      ),
+    ).rejects.toMatchObject(queued);
+  });
 });
 
 describe("chat", () => {
