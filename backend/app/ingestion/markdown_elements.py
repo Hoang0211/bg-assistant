@@ -12,11 +12,21 @@ _LIST_ITEM = re.compile(r"(?:[-*+]|\d+[.)]) ")
 _CAPTION = re.compile(r"\*\*[^*]+\*\*")
 
 
+def _page_number(line: str) -> int | None:
+    """The page a line starts: only a line that's just its marker, trailing whitespace aside.
+
+    The reader, the page count and the page split all decide with this, on lines from
+    `splitlines()`, so an edit that passes the page check is read with the same pages.
+    """
+    marker = _PAGE_MARKER.fullmatch(line.rstrip())
+    return int(marker[1]) if marker else None
+
+
 def _blocks(markdown: str) -> list[str]:
     blocks: list[str] = []
     current: list[str] = []
     for line in markdown.splitlines():
-        if line.strip() and not _HEADING.fullmatch(line) and not _PAGE_MARKER.fullmatch(line):
+        if line.strip() and not _HEADING.fullmatch(line) and _page_number(line) is None:
             # Table rows and other lines never share a block, even with no blank line between
             # them, so a caption written right above a table stays a block of its own.
             if current and current[-1].startswith("|") != line.startswith("|"):
@@ -50,8 +60,8 @@ def _read_blocks(markdown: str) -> list[Element]:
     path: list[tuple[int, str]] = []  # the open headings, with their levels
     page = 1
     for block in _blocks(markdown):
-        if marker := _PAGE_MARKER.fullmatch(block):
-            page = int(marker[1])
+        if (number := _page_number(block)) is not None:
+            page = number
         elif heading := _HEADING.fullmatch(block):
             level = len(heading[1])
             path = [*(parent for parent in path if parent[0] < level), (level, heading[2].strip())]
@@ -94,7 +104,31 @@ def markdown_to_elements(markdown: str) -> list[Element]:
 
 
 def split_pages(markdown: str) -> dict[int, str]:
-    """Each page's Markdown by page number, cut at the `<!-- page N -->` lines."""
-    # With the number captured, the split gives: text before the first marker, number, text, ...
-    parts = _PAGE_MARKER.split(markdown)
-    return {int(number): text for number, text in zip(parts[1::2], parts[2::2], strict=True)}
+    """Each page's Markdown by page number, cut at the `<!-- page N -->` lines; any text before
+    the first one is dropped."""
+    pages: dict[int, str] = {}
+    page: int | None = None
+    for line in markdown.splitlines(keepends=True):
+        if (number := _page_number(line)) is not None:
+            page = number
+            pages[page] = ""
+        elif page is not None:
+            pages[page] += line
+    return pages
+
+
+def pages_from_start(markdown: str) -> int:
+    """How many pages the Markdown has from page 1 on: N when its page markers are 1 to N in
+    order, and 0 for any other markers, since then no page can be trusted to be where it says."""
+    numbers = [
+        number for line in markdown.splitlines() if (number := _page_number(line)) is not None
+    ]
+    return len(numbers) if numbers == list(range(1, len(numbers) + 1)) else 0
+
+
+def has_every_page(markdown: str, page_count: int) -> bool:
+    """Whether the Markdown is a whole rulebook: page markers exactly 1 to `page_count`, in order.
+
+    A parse stopped partway leaves a copy without its last pages, which is only for resuming.
+    """
+    return pages_from_start(markdown) == page_count

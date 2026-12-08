@@ -3,7 +3,12 @@ import pytest
 from app.db.models import ChunkType
 from app.ingestion.chunker import ChunkLimits, TextChunk, chunk_elements
 from app.ingestion.elements import Element, ElementKind
-from app.ingestion.markdown_elements import markdown_to_elements, split_pages
+from app.ingestion.markdown_elements import (
+    has_every_page,
+    markdown_to_elements,
+    pages_from_start,
+    split_pages,
+)
 
 
 def test_markdown_to_elements_reads_each_block_on_its_page() -> None:
@@ -210,8 +215,91 @@ def test_markdown_to_elements_gives_the_chunker_a_tables_caption() -> None:
 def test_split_pages_returns_each_pages_markdown_by_number() -> None:
     markdown = "<!-- page 1 -->\n\n# Setup\n\n<!-- page 2 -->\n\n<!-- page 3 -->\n\nTrade.\n"
 
-    assert split_pages(markdown) == {1: "\n\n# Setup\n\n", 2: "\n\n", 3: "\n\nTrade.\n"}
+    assert split_pages(markdown) == {1: "\n# Setup\n\n", 2: "\n", 3: "\nTrade.\n"}
 
 
 def test_split_pages_drops_text_before_the_first_page() -> None:
-    assert split_pages("Cover\n\n<!-- page 1 -->\n\nSetup\n") == {1: "\n\nSetup\n"}
+    assert split_pages("Cover\n\n<!-- page 1 -->\n\nSetup\n") == {1: "\nSetup\n"}
+
+
+def test_split_pages_cuts_only_where_the_reader_starts_a_page() -> None:
+    markdown = "<!-- page 1 -->\n\nRoll. <!-- page 2 -->\n\n<!-- page 3 -->\u00a0\n\nTrade.\n"
+
+    assert split_pages(markdown) == {1: "\nRoll. <!-- page 2 -->\n\n", 3: "\nTrade.\n"}
+
+
+@pytest.mark.parametrize(
+    ("markdown", "pages"),
+    [
+        ("<!-- page 1 -->\n\n# Setup\n\n<!-- page 2 -->\n\n<!-- page 3 -->\n\nTrade.\n", 3),
+        ("<!-- page 1 -->\n\n# Setup\n", 1),
+        ("", 0),
+        ("# Setup\n", 0),
+        ("<!-- page 2 -->\n\n# Setup\n", 0),
+        ("<!-- page 1 -->\n\n<!-- page 3 -->\n", 0),
+        ("<!-- page 2 -->\n\n<!-- page 1 -->\n", 0),
+        ("<!-- page 1 -->\n\n<!-- page 1 -->\n", 0),
+    ],
+    ids=[
+        "pages 1 to 3",
+        "page 1",
+        "empty",
+        "no markers",
+        "starting at page 2",
+        "page 2 missing",
+        "out of order",
+        "page 1 twice",
+    ],
+)
+def test_pages_from_start_counts_the_pages_only_when_numbered_1_to_n(
+    markdown: str, pages: int
+) -> None:
+    assert pages_from_start(markdown) == pages
+
+
+@pytest.mark.parametrize(
+    ("line", "starts_a_page"),
+    [
+        ("<!-- page 2 -->", True),
+        ("<!-- page 2 --> ", True),
+        ("<!-- page 2 -->\t", True),
+        ("<!-- page 2 -->\u00a0", True),
+        ("<!-- page 2 -->\r", True),
+        ("<!-- page 2 -->\u2028", True),
+        ("Roll.\r<!-- page 2 -->", True),
+        ("  <!-- page 2 -->", False),
+        ("Roll. <!-- page 2 -->", False),
+        ("<!-- page 2 --> Roll.", False),
+        ("<!-- page  2 -->", False),
+    ],
+    ids=[
+        "alone",
+        "trailing space",
+        "trailing tab",
+        "trailing no-break space",
+        "CRLF",
+        "line separator",
+        "after a lone CR",
+        "indented",
+        "inside a line",
+        "followed by text",
+        "two spaces inside",
+    ],
+)
+def test_pages_from_start_counts_a_page_line_only_where_the_reader_starts_a_page(
+    line: str, starts_a_page: bool
+) -> None:
+    markdown = f"<!-- page 1 -->\n\nSetup.\n\n{line}\n\nScoring.\n"
+
+    pages = {element.text: element.page for element in markdown_to_elements(markdown)}
+
+    assert pages["Scoring."] == (2 if starts_a_page else 1)
+    assert pages_from_start(markdown) == (2 if starts_a_page else 1)
+
+
+def test_has_every_page_needs_exactly_the_rulebooks_pages() -> None:
+    two_pages = "<!-- page 1 -->\n\n# Setup\n\n<!-- page 2 -->\n"
+
+    assert has_every_page(two_pages, 2)
+    assert not has_every_page(two_pages, 3)
+    assert not has_every_page(two_pages, 1)

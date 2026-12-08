@@ -560,6 +560,153 @@
         }
       }
     },
+    "/api/rulebooks/{rulebook_id}/markdown": {
+      "get": {
+        "tags": [
+          "rulebooks"
+        ],
+        "summary": "Get Rulebook Markdown",
+        "description": "Return the rulebook's Markdown, or null until every page is parsed.",
+        "operationId": "get_rulebook_markdown_api_rulebooks__rulebook_id__markdown_get",
+        "parameters": [
+          {
+            "name": "rulebook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Rulebook Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RulebookMarkdown"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "rulebooks"
+        ],
+        "summary": "Update Rulebook Markdown",
+        "description": "Replace the rulebook's Markdown and queue it, so its chunks are rebuilt from it for free.",
+        "operationId": "update_rulebook_markdown_api_rulebooks__rulebook_id__markdown_put",
+        "parameters": [
+          {
+            "name": "rulebook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Rulebook Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RulebookMarkdownUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RulebookRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rulebooks/{rulebook_id}/ingest": {
+      "post": {
+        "tags": [
+          "rulebooks"
+        ],
+        "summary": "Queue Rulebook Ingestion",
+        "description": "Queue the rulebook to be ingested again.\n\nIts stored Markdown is reused, or finished from the first missing page, so only pages not yet\nparsed are paid for; with `reparse`, the model reads every page again.",
+        "operationId": "queue_rulebook_ingestion_api_rulebooks__rulebook_id__ingest_post",
+        "parameters": [
+          {
+            "name": "rulebook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Rulebook Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RulebookIngest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RulebookRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/chat": {
       "get": {
         "tags": [
@@ -2030,6 +2177,55 @@
         ],
         "title": "RouteEvent",
         "description": "Which path the user's message took."
+      },
+      "RulebookIngest": {
+        "properties": {
+          "reparse": {
+            "type": "boolean",
+            "title": "Reparse",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "RulebookIngest",
+        "description": "Body for ingesting a rulebook again."
+      },
+      "RulebookMarkdown": {
+        "properties": {
+          "markdown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Markdown"
+          }
+        },
+        "type": "object",
+        "required": [
+          "markdown"
+        ],
+        "title": "RulebookMarkdown",
+        "description": "A rulebook's Markdown, with a `<!-- page N -->` line before each page.\n\nNull until every page is parsed: a parse stopped partway leaves only a copy to resume from."
+      },
+      "RulebookMarkdownUpdate": {
+        "properties": {
+          "markdown": {
+            "type": "string",
+            "title": "Markdown"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "markdown"
+        ],
+        "title": "RulebookMarkdownUpdate",
+        "description": "Body for replacing a rulebook's Markdown; it must keep each page's line, in order."
       },
       "RulebookRead": {
         "properties": {

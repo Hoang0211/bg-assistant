@@ -106,6 +106,33 @@ async def test_rulebook_overlaps_compares_each_rulebooks_markdown_with_its_pdf(
     ] == [("parsed.pdf", 1, [1.0]), ("new.pdf", 1, [0.0])]
 
 
+async def test_rulebook_overlaps_counts_markdown_from_a_parse_stopped_partway_as_none(
+    db_session: AsyncSession, tmp_path: Path
+) -> None:
+    doc = pymupdf.open()  # type: ignore[no-untyped-call]
+    add_text_page(doc, "Setup", [RULE])
+    add_text_page(doc, "Setup", [RULE])
+    doc.save(tmp_path / "rules.pdf")  # type: ignore[no-untyped-call]
+    game = Game(name="Base")
+    db_session.add(game)
+    await db_session.flush()
+    db_session.add(
+        Rulebook(
+            game_id=game.id,
+            filename="partial.pdf",
+            storage_path="rules.pdf",
+            page_count=2,
+            sha256="a" * 64,
+            markdown=f"<!-- page 1 -->\n\n# Setup\n\n{RULE}\n",
+        )
+    )
+    await db_session.flush()
+
+    [overlap] = await rulebook_overlaps(db_session, tmp_path, min_chars=10)
+
+    assert [page.kept for page in overlap.pages] == [0.0, 0.0]
+
+
 def test_format_text_report_shows_each_rulebook_then_each_page_least_kept_first() -> None:
     rulebooks = [
         RulebookOverlap("a.pdf", 3, [_page(1, 100, 50, 0), _page(2, 100, 0, 3)]),

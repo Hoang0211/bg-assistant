@@ -12,6 +12,12 @@ async def test_cors_allows_frontend_origin(client: AsyncClient) -> None:
     assert response.headers.get("access-control-allow-origin") == origin
 
 
+async def test_cors_exposes_the_range_headers_the_pdf_viewer_reads(client: AsyncClient) -> None:
+    app.dependency_overrides[get_database_reachable] = lambda: True
+    response = await client.get("/api/health", headers={"Origin": "http://localhost:3000"})
+    assert response.headers.get("access-control-expose-headers") == "Accept-Ranges, Content-Range"
+
+
 async def test_cors_blocks_other_origin(client: AsyncClient) -> None:
     app.dependency_overrides[get_database_reachable] = lambda: True
     origin = "http://evil.example"

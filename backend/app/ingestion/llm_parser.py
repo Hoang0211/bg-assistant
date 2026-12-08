@@ -3,13 +3,18 @@
 import asyncio
 import logging
 import re
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from app.config import Settings
+from app.ingestion.markdown_elements import pages_from_start
 from app.ingestion.pdf_info import render_page
 from app.llm.base import ImagePart, LLMProvider
 
 logger = logging.getLogger(__name__)
+
+# Stores the Markdown parsed so far with the rulebook.
+SaveMarkdown = Callable[[str], Awaitable[None]]
 
 # The contract for each page's Markdown, the same on every call. It's under OpenAI's 1,024-token
 # minimum for prompt caching, so each page pays for it in full (about 450 tokens).
@@ -50,16 +55,36 @@ def _without_fence(text: str) -> str:
     return fenced[1].strip() if fenced else text
 
 
+def _with_page(markdown: str, page: int, text: str) -> str:
+    page_markdown = f"<!-- page {page} -->\n\n{text}" if text else f"<!-- page {page} -->"
+    return f"{markdown.rstrip()}\n\n{page_markdown}\n" if markdown else f"{page_markdown}\n"
+
+
 async def parse_pdf_to_markdown(
-    path: Path, page_count: int, llm: LLMProvider, settings: Settings
+    path: Path,
+    page_count: int,
+    llm: LLMProvider,
+    settings: Settings,
+    save: SaveMarkdown,
+    stored: str | None = None,
 ) -> str:
     """Write a PDF as Markdown, one model call per page, each page after a `<!-- page N -->` line.
 
-    Pages are sent one at a time, so a failure stops before the remaining pages are paid for.
+    Pages are sent one at a time, and the Markdown so far is saved after each one, so a failure
+    stops before the remaining pages are paid for, and keeps the ones already paid for. `stored`
+    is the copy saved last time: the parse goes on from its first missing page. A copy whose page
+    markers aren't 1, 2, ... in order, or that has more pages than the PDF, isn't trusted, and
+    the parse starts again from page 1.
     """
-    blocks: list[str] = []
+    done = pages_from_start(stored) if stored else 0
+    if done > page_count:
+        done = 0
+    markdown = stored if stored and done else ""
+    if 0 < done < page_count:
+        logger.info("resuming the parse at page %d of %d", done + 1, page_count)
+
     input_tokens = output_tokens = 0
-    for page in range(1, page_count + 1):
+    for page in range(done + 1, page_count + 1):
         png = await asyncio.to_thread(render_page, path, page, settings.parser_image_px)
         completion = await llm.complete(
             settings.parser_model,
@@ -83,8 +108,7 @@ async def parse_pdf_to_markdown(
             input_tokens,
             output_tokens,
         )
-        blocks.append(f"<!-- page {page} -->")
-        if text := _without_fence(completion.text.strip()):
-            blocks.append(text)
+        markdown = _with_page(markdown, page, _without_fence(completion.text.strip()))
+        await save(markdown)
 
-    return "\n\n".join(blocks) + "\n"
+    return markdown

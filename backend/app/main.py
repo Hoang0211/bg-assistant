@@ -80,6 +80,8 @@ app.add_middleware(
     allow_origins=get_settings().cors_origins,
     allow_methods=["*"],
     allow_headers=["*"],
+    # pdf.js reads these to load a PDF in ranges; hidden from it, it downloads the whole file.
+    expose_headers=["Accept-Ranges", "Content-Range"],
 )
 
 app.include_router(health.router, prefix="/api")

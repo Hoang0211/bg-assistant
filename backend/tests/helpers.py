@@ -21,9 +21,20 @@ from app.config import Settings, get_settings
 from app.db.models import Chunk, ChunkType, Game, Rulebook, RulebookStatus
 from app.ingestion.elements import Element
 from app.ingestion.embedder import FakeEmbedder
-from app.ingestion.parsers import FakeParser, ParsedRulebook
+from app.ingestion.llm_parser import SaveMarkdown
+from app.ingestion.parsers import RulebookParser
 from app.llm.base import ChatReply, LLMProvider, ToolCall, Usage
 from app.retrieval.recommend import RecommendationFilter
+
+
+class SavedMarkdown:
+    """A parser's `save`, recording each copy of the Markdown it's given, in order."""
+
+    def __init__(self) -> None:
+        self.copies: list[str] = []
+
+    async def __call__(self, markdown: str) -> None:
+        self.copies.append(markdown)
 
 
 class FailingParser:
@@ -32,29 +43,33 @@ class FailingParser:
     def __init__(self, error: Exception) -> None:
         self._error = error
 
-    async def parse(self, path: Path, page_count: int, markdown: str | None) -> ParsedRulebook:
+    async def parse(
+        self, path: Path, page_count: int, markdown: str | None, save: SaveMarkdown
+    ) -> list[Element]:
         raise self._error
 
 
-class DeletingParser(FakeParser):
-    """A fake parser that deletes the rulebook while it parses, as a DELETE request could."""
+class DeletingParser:
+    """Deletes the rulebook as its parse starts, as a DELETE request could, then parses it with
+    the parser given."""
 
     def __init__(
         self,
         sessionmaker: async_sessionmaker[AsyncSession],
         rulebook_id: int,
-        elements: list[Element],
-        new_markdown: str | None = None,
+        parser: RulebookParser,
     ) -> None:
-        super().__init__(elements, new_markdown)
         self._sessionmaker = sessionmaker
         self._rulebook_id = rulebook_id
+        self._parser = parser
 
-    async def parse(self, path: Path, page_count: int, markdown: str | None) -> ParsedRulebook:
+    async def parse(
+        self, path: Path, page_count: int, markdown: str | None, save: SaveMarkdown
+    ) -> list[Element]:
         async with self._sessionmaker() as session:
             await session.execute(delete(Rulebook).where(Rulebook.id == self._rulebook_id))
             await session.commit()
-        return await super().parse(path, page_count, markdown)
+        return await self._parser.parse(path, page_count, markdown, save)
 
 
 def make_pdf(pages: int, **save_options: object) -> bytes:

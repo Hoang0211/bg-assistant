@@ -6,11 +6,13 @@ import pytest
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.config import get_settings
 from app.db.models import Chunk, ChunkType, Game, Rulebook, RulebookStatus
 from app.ingestion.elements import Element, ElementKind
 from app.ingestion.embedder import FakeEmbedder
-from app.ingestion.parsers import FakeParser
+from app.ingestion.parsers import FakeParser, LlmParser
 from app.ingestion.pipeline import ingest_rulebook
+from app.llm.fake import FakeLLMProvider
 from tests.helpers import DeletingParser, FailingParser, add_text_page
 
 RULE = (
@@ -140,7 +142,7 @@ async def test_ingest_rulebook_merges_sections_under_the_chunk_minimum(
     assert paths == ["Setup"]
 
 
-async def test_ingest_rulebook_stores_the_parsers_new_markdown(
+async def test_ingest_rulebook_stores_the_markdown_the_parser_saves(
     db_session: AsyncSession, tmp_path: Path
 ) -> None:
     rulebook = await _add_rulebook(db_session, tmp_path)
@@ -175,7 +177,7 @@ async def test_ingest_rulebook_with_reparse_gives_the_parser_no_stored_markdown(
     assert parser.calls == [(tmp_path / "rules.pdf", None)]
 
 
-async def test_ingest_rulebook_keeps_the_stored_markdown_when_the_parser_returns_none(
+async def test_ingest_rulebook_keeps_the_stored_markdown_when_the_parser_saves_none(
     db_session: AsyncSession, tmp_path: Path
 ) -> None:
     rulebook = await _add_rulebook(db_session, tmp_path, markdown=MARKDOWN)
@@ -218,7 +220,7 @@ async def test_ingest_rulebook_keeps_the_old_chunks_when_saving_fails(
     assert contents == [f"Setup\n\n{RULE}"]
 
 
-async def test_ingest_rulebook_keeps_the_new_markdown_when_saving_fails(
+async def test_ingest_rulebook_keeps_the_saved_markdown_when_storing_the_chunks_fails(
     db_session: AsyncSession, tmp_path: Path
 ) -> None:
     rulebook = await _add_rulebook(db_session, tmp_path)
@@ -229,6 +231,28 @@ async def test_ingest_rulebook_keeps_the_new_markdown_when_saving_fails(
 
     await db_session.refresh(rulebook)
     assert (rulebook.status, rulebook.markdown) == (RulebookStatus.FAILED, MARKDOWN)
+
+
+async def test_ingest_rulebook_resumes_a_parse_stopped_partway_at_its_first_missing_page(
+    db_session: AsyncSession, tmp_path: Path
+) -> None:
+    rulebook = await _add_rulebook(db_session, tmp_path)
+    stopped = FakeLLMProvider([f"# Setup\n\n{RULE}", RuntimeError("the connection dropped")])
+    await ingest_rulebook(
+        db_session, rulebook.id, tmp_path, LlmParser(get_settings(), stopped), FakeEmbedder()
+    )
+    await db_session.refresh(rulebook)
+    assert (rulebook.status, rulebook.markdown) == (RulebookStatus.FAILED, MARKDOWN)
+
+    resumed = FakeLLMProvider([""])  # the second page is blank
+    await ingest_rulebook(
+        db_session, rulebook.id, tmp_path, LlmParser(get_settings(), resumed), FakeEmbedder()
+    )
+
+    await db_session.refresh(rulebook)
+    assert rulebook.status == RulebookStatus.READY
+    assert rulebook.markdown == f"{MARKDOWN}\n<!-- page 2 -->\n"
+    assert len(resumed.calls) == 1  # page 1 isn't paid for again
 
 
 async def test_ingest_rulebook_skips_a_deleted_rulebook(
@@ -244,19 +268,37 @@ async def test_ingest_rulebook_skips_a_deleted_rulebook(
     assert parser.calls == []
 
 
+# Saving nothing, the deletion is found when the chunks are about to be stored; saving Markdown,
+# it's found by the save.
+@pytest.mark.parametrize("new_markdown", [None, MARKDOWN], ids=["saving nothing", "saving"])
 async def test_ingest_rulebook_skips_a_rulebook_deleted_while_it_is_parsed(
     db_session: AsyncSession,
     sessionmaker: async_sessionmaker[AsyncSession],
     tmp_path: Path,
     caplog: pytest.LogCaptureFixture,
+    new_markdown: str | None,
 ) -> None:
     rulebook_id = (await _add_rulebook(db_session, tmp_path)).id
     caplog.set_level(logging.INFO, logger="app.ingestion.pipeline")
-    # With new Markdown, so storing it meets the deleted rulebook too.
-    parser = DeletingParser(sessionmaker, rulebook_id, ELEMENTS, MARKDOWN)
+    parser = DeletingParser(sessionmaker, rulebook_id, FakeParser(ELEMENTS, new_markdown))
 
     await ingest_rulebook(db_session, rulebook_id, tmp_path, parser, FakeEmbedder())
 
-    messages = [record.getMessage() for record in caplog.records]
-    assert messages[-1] == f"rulebook {rulebook_id} was deleted while it was ingested"
+    # Logged as skipped, not as a failure.
+    assert [record.getMessage() for record in caplog.records] == [
+        f"ingesting rulebook {rulebook_id} (rules.pdf, 2 pages)",
+        f"rulebook {rulebook_id} was deleted while it was ingested",
+    ]
     assert (await db_session.scalars(select(Chunk))).all() == []
+
+
+async def test_ingest_rulebook_stops_the_parse_at_the_next_page_of_a_deleted_rulebook(
+    db_session: AsyncSession, sessionmaker: async_sessionmaker[AsyncSession], tmp_path: Path
+) -> None:
+    rulebook_id = (await _add_rulebook(db_session, tmp_path)).id
+    llm = FakeLLMProvider([f"# Setup\n\n{RULE}", ""])
+    parser = DeletingParser(sessionmaker, rulebook_id, LlmParser(get_settings(), llm))
+
+    await ingest_rulebook(db_session, rulebook_id, tmp_path, parser, FakeEmbedder())
+
+    assert len(llm.calls) == 1  # page 1 was being read; page 2 is never paid for

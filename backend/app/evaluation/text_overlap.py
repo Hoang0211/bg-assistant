@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Rulebook
-from app.ingestion.markdown_elements import split_pages
+from app.ingestion.markdown_elements import has_every_page, split_pages
 from app.ingestion.pdf_info import page_texts
 
 # Letters and digits, with an apostrophe inside a word ("player's") kept.
@@ -68,14 +68,19 @@ def compare_rulebook(pdf_texts: list[str], markdown: str, min_chars: int) -> lis
 async def rulebook_overlaps(
     session: AsyncSession, rulebooks_dir: Path, min_chars: int
 ) -> list[RulebookOverlap]:
-    """Compare every rulebook's stored Markdown with its PDF; one with none has kept nothing."""
+    """Compare every rulebook's stored Markdown with its PDF.
+
+    One with no Markdown has kept nothing, and so has one whose parse stopped partway, since its
+    copy isn't the whole rulebook.
+    """
     rows = await session.execute(
         select(Rulebook.filename, Rulebook.storage_path, Rulebook.markdown).order_by(Rulebook.id)
     )
     overlaps: list[RulebookOverlap] = []
     for filename, storage_path, markdown in rows:
         texts = page_texts(rulebooks_dir / storage_path)
-        pages = compare_rulebook(texts, markdown or "", min_chars)
+        whole = markdown if markdown and has_every_page(markdown, len(texts)) else ""
+        pages = compare_rulebook(texts, whole, min_chars)
         overlaps.append(RulebookOverlap(filename, len(texts), pages))
     return overlaps
 

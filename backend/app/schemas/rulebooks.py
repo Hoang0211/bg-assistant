@@ -43,3 +43,30 @@ class RulebookUpdate(BaseModel):
             if getattr(self, field) is None:
                 raise ValueError(f"{field} cannot be null")
         return self
+
+
+class RulebookMarkdown(BaseModel):
+    """A rulebook's Markdown, with a `<!-- page N -->` line before each page.
+
+    Null until every page is parsed: a parse stopped partway leaves only a copy to resume from.
+    """
+
+    markdown: str | None
+
+
+class RulebookMarkdownUpdate(BaseModel):
+    """Body for replacing a rulebook's Markdown; it must keep each page's line, in order."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    markdown: str
+
+
+class RulebookIngest(BaseModel):
+    """Body for ingesting a rulebook again."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Read every page with the model again (and pay for it), instead of reusing or finishing the
+    # stored Markdown.
+    reparse: bool = False

@@ -5,7 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { api, API_URL, ApiError, unwrap } from "@/api/client";
 import { chatHandlers } from "@/mocks/chat";
-import { replies } from "@/mocks/fixtures";
+import { replies, rulebookMarkdown } from "@/mocks/fixtures";
 import { gameHandlers } from "@/mocks/games";
 import { handlers } from "@/mocks/handlers";
 import { healthHandlers } from "@/mocks/health";
@@ -181,6 +181,109 @@ describe("rulebooks", () => {
     expect(response.headers.get("Content-Type")).toBe("application/pdf");
     expect(data).toMatch(/^%PDF-1\.4\n/);
     expect(data).toContain("/Count 16 >>");
+  });
+
+  function markdownOf(rulebookId: number) {
+    return unwrap(
+      api.GET("/api/rulebooks/{rulebook_id}/markdown", {
+        params: { path: { rulebook_id: rulebookId } },
+      }),
+    );
+  }
+
+  it.each([
+    [1, 16],
+    [3, 8],
+  ])(
+    "answer ready rulebook %i's Markdown with a line for each of its %i pages, in order",
+    async (rulebookId, pageCount) => {
+      const { markdown } = await markdownOf(rulebookId);
+
+      const pages = [...(markdown ?? "").matchAll(/^<!-- page (\d+) -->$/gm)].map((match) =>
+        Number(match[1]),
+      );
+      expect(pages).toEqual(Array.from({ length: pageCount }, (_, index) => index + 1));
+    },
+  );
+
+  it("answer null Markdown for a rulebook whose pages aren't all parsed", async () => {
+    expect(await markdownOf(2)).toEqual({ markdown: null });
+  });
+
+  it("answer a Markdown save and an ingest with the rulebook queued again", async () => {
+    const saved = await unwrap(
+      api.PUT("/api/rulebooks/{rulebook_id}/markdown", {
+        params: { path: { rulebook_id: 1 } },
+        body: { markdown: rulebookMarkdown[1].replace("Rolling a 7", "Rolling a seven") },
+      }),
+    );
+    const retried = await api.POST("/api/rulebooks/{rulebook_id}/ingest", {
+      params: { path: { rulebook_id: 4 } },
+      body: { reparse: false },
+    });
+
+    expect(saved).toMatchObject({ id: 1, status: "uploaded" });
+    expect(retried.response.status).toBe(202);
+    expect(retried.data).toMatchObject({ id: 4, status: "uploaded", error: null });
+  });
+
+  function saveMarkdown(rulebookId: number, markdown: string) {
+    return unwrap(
+      api.PUT("/api/rulebooks/{rulebook_id}/markdown", {
+        params: { path: { rulebook_id: rulebookId } },
+        body: { markdown },
+      }),
+    );
+  }
+
+  it("refuse a Markdown save for a rulebook not parsed yet, as the backend does", async () => {
+    await expect(saveMarkdown(4, "<!-- page 1 -->\n")).rejects.toMatchObject({
+      status: 422,
+      message: "the rulebook has no Markdown to edit until its parse finishes",
+    });
+  });
+
+  it("refuse a Markdown save without a line of its own for each page, as the backend does", async () => {
+    const missingPage = {
+      status: 422,
+      message:
+        "the Markdown must keep one line for each page, from <!-- page 1 --> to " +
+        "<!-- page 16 -->, in order",
+    };
+    // Page 2's line joined onto the end of page 1's last line.
+    const joined = rulebookMarkdown[1].replace("\n\n<!-- page 2 -->", " <!-- page 2 -->");
+    const followedByText = rulebookMarkdown[1].replace(
+      "<!-- page 2 -->\n",
+      "<!-- page 2 --> Roll.\n",
+    );
+    const indented = rulebookMarkdown[1].replace("<!-- page 2 -->", "  <!-- page 2 -->");
+    const renumbered = rulebookMarkdown[1].replace("<!-- page 2 -->", "<!-- page 3 -->");
+    // The backend's reader still starts a page at a marker with trailing whitespace, any line end.
+    const extraPage = `${rulebookMarkdown[1]}\r\n<!-- page 17 -->\u00a0\r\n\r\nVariants.\r\n`;
+    // Python's `splitlines()` also ends a line at a lone carriage return.
+    const extraPageAfterCr = `${rulebookMarkdown[1]}Variants.\r<!-- page 17 -->\n`;
+
+    await expect(saveMarkdown(1, "<!-- page 1 -->\n")).rejects.toMatchObject(missingPage);
+    await expect(saveMarkdown(1, joined)).rejects.toMatchObject(missingPage);
+    await expect(saveMarkdown(1, followedByText)).rejects.toMatchObject(missingPage);
+    await expect(saveMarkdown(1, indented)).rejects.toMatchObject(missingPage);
+    await expect(saveMarkdown(1, renumbered)).rejects.toMatchObject(missingPage);
+    await expect(saveMarkdown(1, extraPage)).rejects.toMatchObject(missingPage);
+    await expect(saveMarkdown(1, extraPageAfterCr)).rejects.toMatchObject(missingPage);
+  });
+
+  it("refuse an ingest for a rulebook already being ingested", async () => {
+    await expect(
+      unwrap(
+        api.POST("/api/rulebooks/{rulebook_id}/ingest", {
+          params: { path: { rulebook_id: 2 } },
+          body: { reparse: true },
+        }),
+      ),
+    ).rejects.toMatchObject({
+      status: 422,
+      message: "the rulebook is already queued or being ingested",
+    });
   });
 });
 

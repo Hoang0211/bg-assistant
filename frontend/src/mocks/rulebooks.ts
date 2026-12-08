@@ -1,6 +1,11 @@
 import { http, HttpResponse } from "msw";
-import type { RulebookRead, RulebookUpdate } from "@/api/types";
-import { games, rulebooks } from "@/mocks/fixtures";
+import type {
+  RulebookMarkdown,
+  RulebookMarkdownUpdate,
+  RulebookRead,
+  RulebookUpdate,
+} from "@/api/types";
+import { games, rulebookMarkdown, rulebooks } from "@/mocks/fixtures";
 import { samplePdf } from "@/mocks/pdf";
 import { noContent, notFound, ruleViolation, staysLoading, url } from "@/mocks/responses";
 
@@ -8,6 +13,8 @@ const gameRulebooks = url("/games/:gameId/rulebooks");
 const all = url("/rulebooks");
 const one = url("/rulebooks/:rulebookId");
 const file = url("/rulebooks/:rulebookId/file");
+const markdown = url("/rulebooks/:rulebookId/markdown");
+const ingest = url("/rulebooks/:rulebookId/ingest");
 
 function findRulebook(rulebookId: unknown) {
   return rulebooks.find((rulebook) => rulebook.id === Number(rulebookId));
@@ -15,6 +22,50 @@ function findRulebook(rulebookId: unknown) {
 
 function rulebookNotFound(rulebookId: unknown) {
   return notFound(`rulebook ${rulebookId} does not exist`);
+}
+
+const QUEUED = "the rulebook is already queued or being ingested";
+const NOT_PARSED = "the rulebook has no Markdown to edit until its parse finishes";
+
+function missingPage(pageCount: number) {
+  return ruleViolation(
+    "the Markdown must keep one line for each page, from <!-- page 1 --> to " +
+      `<!-- page ${pageCount} -->, in order`,
+  );
+}
+
+// The line breaks Python's `str.splitlines()` splits at, as the backend reads the Markdown.
+const LINE_BREAK = /\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/;
+
+/**
+ * Whether each page's `<!-- page N -->` line is there, alone on its line but for trailing
+ * whitespace, 1 to the page count in order: the backend's check.
+ */
+function hasEveryPage(text: string, pageCount: number) {
+  const pages = text
+    .split(LINE_BREAK)
+    .map((line) => /^<!-- page (\d+) -->$/.exec(line.trimEnd()))
+    .filter((match) => match !== null)
+    .map((match) => Number(match[1]));
+  return pages.length === pageCount && pages.every((page, index) => page === index + 1);
+}
+
+/**
+ * The fixture rulebook queued to be ingested again, as a Markdown save or an ingest answers; one
+ * already queued or being ingested is refused, as the backend refuses it.
+ */
+function queueAgain(rulebookId: unknown, status = 200) {
+  const rulebook = findRulebook(rulebookId);
+  if (!rulebook) {
+    return rulebookNotFound(rulebookId);
+  }
+  if (rulebook.status === "uploaded" || rulebook.status === "processing") {
+    return ruleViolation(QUEUED);
+  }
+  return HttpResponse.json<RulebookRead>(
+    { ...rulebook, status: "uploaded", error: null },
+    { status },
+  );
 }
 
 /** Mock answers for the rulebook endpoints, by endpoint; `ok` answers from the fixtures. */
@@ -108,5 +159,51 @@ export const rulebookHandlers = {
   delete: {
     ok: http.delete(one, noContent),
     notFound: http.delete(one, ({ params }) => rulebookNotFound(params.rulebookId)),
+  },
+  markdown: {
+    /** A ready rulebook's Markdown, and null for one whose pages aren't all parsed yet. */
+    ok: http.get(markdown, ({ params }) => {
+      const rulebook = findRulebook(params.rulebookId);
+      if (!rulebook) {
+        return rulebookNotFound(params.rulebookId);
+      }
+      return HttpResponse.json<RulebookMarkdown>({
+        markdown: rulebookMarkdown[rulebook.id] ?? null,
+      });
+    }),
+    notFound: http.get(markdown, ({ params }) => rulebookNotFound(params.rulebookId)),
+    loading: http.get(markdown, staysLoading()),
+  },
+  updateMarkdown: {
+    /**
+     * Saves nothing: answers with the rulebook queued to be ingested from the sent Markdown, after
+     * the backend's checks: a rulebook with Markdown to edit, and a line for each of its pages.
+     */
+    ok: http.put<{ rulebookId: string }, RulebookMarkdownUpdate>(
+      markdown,
+      async ({ params, request }) => {
+        const rulebook = findRulebook(params.rulebookId);
+        if (!rulebook) {
+          return rulebookNotFound(params.rulebookId);
+        }
+        if (rulebookMarkdown[rulebook.id] === undefined) {
+          return ruleViolation(NOT_PARSED);
+        }
+        if (!hasEveryPage((await request.json()).markdown, rulebook.page_count)) {
+          return missingPage(rulebook.page_count);
+        }
+        return queueAgain(rulebook.id);
+      },
+    ),
+    notParsed: http.put(markdown, () => ruleViolation(NOT_PARSED)),
+    missingPage: http.put(markdown, ({ params }) =>
+      missingPage(findRulebook(params.rulebookId)?.page_count ?? 1),
+    ),
+    queued: http.put(markdown, () => ruleViolation(QUEUED)),
+  },
+  ingest: {
+    /** Saves nothing: answers with the rulebook queued, as Retry and Parse again both do. */
+    ok: http.post(ingest, ({ params }) => queueAgain(params.rulebookId, 202)),
+    queued: http.post(ingest, () => ruleViolation(QUEUED)),
   },
 };
