@@ -101,7 +101,7 @@ async def test_reindex_skips_a_rulebook_deleted_while_it_is_ingested(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     rulebook = await _add_rulebook(db_session, tmp_path, "Catan", "catan.pdf", RulebookStatus.READY)
-    parser = DeletingParser(sessionmaker, rulebook.id, ELEMENTS)
+    parser = DeletingParser(sessionmaker, rulebook.id, FakeParser(ELEMENTS))
 
     failed = await reindex(sessionmaker, tmp_path, parser, FakeEmbedder())
 

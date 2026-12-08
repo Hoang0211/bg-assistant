@@ -2,6 +2,7 @@ import asyncio
 import logging
 import time
 from dataclasses import asdict
+from functools import partial
 from pathlib import Path
 
 from sqlalchemy import delete, select, update
@@ -42,6 +43,24 @@ async def mark_failed(session: AsyncSession, rulebook_id: int, error: Exception)
     await session.commit()
 
 
+class _RulebookDeletedError(Exception):
+    """The rulebook was deleted while it was ingested, so the rest of the job is skipped."""
+
+
+async def _save_markdown(session: AsyncSession, rulebook_id: int, markdown: str) -> None:
+    # An UPDATE, not the loaded rulebook, so a deleted rulebook matches no row instead of
+    # failing the commit; the parse then stops, so no more pages are paid for.
+    saved = await session.scalar(
+        update(Rulebook)
+        .where(Rulebook.id == rulebook_id)
+        .values(markdown=markdown)
+        .returning(Rulebook.id)
+    )
+    await session.commit()
+    if saved is None:
+        raise _RulebookDeletedError
+
+
 async def ingest_rulebook(
     session: AsyncSession,
     rulebook_id: int,
@@ -52,9 +71,10 @@ async def ingest_rulebook(
 ) -> None:
     """Parse, chunk and embed a rulebook, replacing its chunks; any error marks it as failed.
 
-    New Markdown from the parser is stored as soon as the parse ends, so a later failure doesn't
-    lose it; a parse that returns none leaves the stored copy as it is. With `reparse`, the
-    parser isn't given the stored copy, so it reads the pages again.
+    Markdown the parser writes is stored in its own commit each time it saves, so a later failure
+    doesn't lose what it cost; a parse that saves none leaves the stored copy as it is. A
+    rulebook deleted meanwhile stops the parse at its next save and is skipped. With `reparse`,
+    the parser isn't given the stored copy, so it reads the pages again.
     """
     rulebook = await session.get(Rulebook, rulebook_id)
     if rulebook is None:
@@ -73,28 +93,22 @@ async def ingest_rulebook(
     await session.commit()
 
     try:
-        stored = None if reparse else rulebook.markdown
-        parsed = await parser.parse(upload_dir / rulebook.storage_path, rulebook.page_count, stored)
-        if parsed.new_markdown is not None:
-            # An UPDATE, not the loaded rulebook, so it changes nothing if the rulebook was
-            # deleted during the parse.
-            await session.execute(
-                update(Rulebook)
-                .where(Rulebook.id == rulebook_id)
-                .values(markdown=parsed.new_markdown)
-            )
-            await session.commit()
+        elements = await parser.parse(
+            upload_dir / rulebook.storage_path,
+            rulebook.page_count,
+            None if reparse else rulebook.markdown,
+            partial(_save_markdown, session, rulebook_id),
+        )
 
-        chunks, vectors = await asyncio.to_thread(_chunk_and_embed, parsed.elements, embedder)
-        report = build_report(parsed.elements, len(chunks), rulebook.page_count)
+        chunks, vectors = await asyncio.to_thread(_chunk_and_embed, elements, embedder)
+        report = build_report(elements, len(chunks), rulebook.page_count)
         # Lock the rulebook until the commit, so a move waits and another ingestion of it can't
         # write its chunks at the same time; and read its game now, not from before the parse.
         game_id = await session.scalar(
             select(Rulebook.game_id).where(Rulebook.id == rulebook_id).with_for_update()
         )
         if game_id is None:
-            logger.info("rulebook %d was deleted while it was ingested", rulebook_id)
-            return
+            raise _RulebookDeletedError
 
         await session.execute(delete(Chunk).where(Chunk.rulebook_id == rulebook_id))
         session.add_all(
@@ -119,6 +133,10 @@ async def ingest_rulebook(
             len(chunks),
             time.perf_counter() - start,
         )
+    except _RulebookDeletedError:
+        # Not a failure, and there's no row left to mark.
+        await session.rollback()
+        logger.info("rulebook %d was deleted while it was ingested", rulebook_id)
     except Exception as error:
         logger.exception("ingesting rulebook %d failed", rulebook_id)
         # After a rollback the loaded rulebook is expired, and reading it would need a lazy

@@ -98,3 +98,18 @@ def split_pages(markdown: str) -> dict[int, str]:
     # With the number captured, the split gives: text before the first marker, number, text, ...
     parts = _PAGE_MARKER.split(markdown)
     return {int(number): text for number, text in zip(parts[1::2], parts[2::2], strict=True)}
+
+
+def pages_from_start(markdown: str) -> int:
+    """How many pages the Markdown has from page 1 on: N when its page markers are 1 to N in
+    order, and 0 for any other markers, since then no page can be trusted to be where it says."""
+    numbers = [int(number) for number in _PAGE_MARKER.findall(markdown)]
+    return len(numbers) if numbers == list(range(1, len(numbers) + 1)) else 0
+
+
+def has_every_page(markdown: str, page_count: int) -> bool:
+    """Whether the Markdown is a whole rulebook: page markers exactly 1 to `page_count`, in order.
+
+    A parse stopped partway leaves a copy without its last pages, which is only for resuming.
+    """
+    return pages_from_start(markdown) == page_count
