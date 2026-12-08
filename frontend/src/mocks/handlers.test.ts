@@ -5,7 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { api, API_URL, ApiError, unwrap } from "@/api/client";
 import { chatHandlers } from "@/mocks/chat";
-import { replies } from "@/mocks/fixtures";
+import { replies, rulebookMarkdown } from "@/mocks/fixtures";
 import { gameHandlers } from "@/mocks/games";
 import { handlers } from "@/mocks/handlers";
 import { healthHandlers } from "@/mocks/health";
@@ -214,7 +214,7 @@ describe("rulebooks", () => {
     const saved = await unwrap(
       api.PUT("/api/rulebooks/{rulebook_id}/markdown", {
         params: { path: { rulebook_id: 1 } },
-        body: { markdown: "<!-- page 1 -->\n" },
+        body: { markdown: rulebookMarkdown[1].replace("Rolling a 7", "Rolling a seven") },
       }),
     );
     const retried = await api.POST("/api/rulebooks/{rulebook_id}/ingest", {
@@ -227,17 +227,39 @@ describe("rulebooks", () => {
     expect(retried.data).toMatchObject({ id: 4, status: "uploaded", error: null });
   });
 
-  it("refuse a Markdown save and an ingest for a rulebook already being ingested", async () => {
-    const queued = { status: 422, message: "the rulebook is already queued or being ingested" };
+  function saveMarkdown(rulebookId: number, markdown: string) {
+    return unwrap(
+      api.PUT("/api/rulebooks/{rulebook_id}/markdown", {
+        params: { path: { rulebook_id: rulebookId } },
+        body: { markdown },
+      }),
+    );
+  }
 
-    await expect(
-      unwrap(
-        api.PUT("/api/rulebooks/{rulebook_id}/markdown", {
-          params: { path: { rulebook_id: 2 } },
-          body: { markdown: "<!-- page 1 -->\n" },
-        }),
-      ),
-    ).rejects.toMatchObject(queued);
+  it("refuse a Markdown save for a rulebook not parsed yet, as the backend does", async () => {
+    await expect(saveMarkdown(4, "<!-- page 1 -->\n")).rejects.toMatchObject({
+      status: 422,
+      message: "the rulebook has no Markdown to edit until its parse finishes",
+    });
+  });
+
+  it("refuse a Markdown save without a line of its own for each page, as the backend does", async () => {
+    const missingPage = {
+      status: 422,
+      message:
+        "the Markdown must keep one line for each page, from <!-- page 1 --> to " +
+        "<!-- page 16 -->, in order",
+    };
+    // Page 2's line joined onto the end of page 1's last line.
+    const joined = rulebookMarkdown[1].replace("\n\n<!-- page 2 -->", " <!-- page 2 -->");
+    const renumbered = rulebookMarkdown[1].replace("<!-- page 2 -->", "<!-- page 3 -->");
+
+    await expect(saveMarkdown(1, "<!-- page 1 -->\n")).rejects.toMatchObject(missingPage);
+    await expect(saveMarkdown(1, joined)).rejects.toMatchObject(missingPage);
+    await expect(saveMarkdown(1, renumbered)).rejects.toMatchObject(missingPage);
+  });
+
+  it("refuse an ingest for a rulebook already being ingested", async () => {
     await expect(
       unwrap(
         api.POST("/api/rulebooks/{rulebook_id}/ingest", {
@@ -245,7 +267,10 @@ describe("rulebooks", () => {
           body: { reparse: true },
         }),
       ),
-    ).rejects.toMatchObject(queued);
+    ).rejects.toMatchObject({
+      status: 422,
+      message: "the rulebook is already queued or being ingested",
+    });
   });
 });
 

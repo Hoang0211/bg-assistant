@@ -378,6 +378,26 @@ async def test_put_rulebook_markdown_returns_422_for_markdown_missing_a_page(
     assert stored.json() == {"markdown": TWO_PAGES}
 
 
+async def test_put_rulebook_markdown_returns_422_until_every_page_is_parsed(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    rulebook = await add_parsed_rulebook(
+        api_client, db_session, "<!-- page 1 -->\n\n# Setup\n", RulebookStatus.FAILED
+    )
+    worker = RecordingWorker()
+    app.dependency_overrides[get_ingestion_worker] = lambda: worker
+
+    response = await api_client.put(
+        f"/api/rulebooks/{rulebook['id']}/markdown", json={"markdown": TWO_PAGES}
+    )
+
+    assert response.status_code == 422
+    assert response.json() == {
+        "detail": "the rulebook has no Markdown to edit until its parse finishes"
+    }
+    assert worker.queued == []
+
+
 async def test_put_rulebook_markdown_returns_422_while_the_rulebook_is_queued(
     api_client: AsyncClient, db_session: AsyncSession
 ) -> None:

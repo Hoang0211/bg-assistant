@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
@@ -313,6 +313,30 @@ async def test_update_markdown_rejects_a_rulebook_queued_or_being_ingested(
     assert rulebook.markdown == TWO_PAGES
 
 
+async def start_ingestion_elsewhere(session: AsyncSession, rulebook: Rulebook) -> None:
+    """Mark the rulebook processing as another request or the worker would: in the database only,
+    so the loaded object still shows its old status."""
+    await session.execute(
+        update(Rulebook)
+        .where(Rulebook.id == rulebook.id)
+        .values(status=RulebookStatus.PROCESSING)
+        .execution_options(synchronize_session=False)
+    )
+
+
+async def test_update_markdown_rejects_a_rulebook_queued_after_it_was_loaded(
+    db_session: AsyncSession, tmp_path: Path
+) -> None:
+    rulebook = await add_parsed_rulebook(db_session, tmp_path)
+    await start_ingestion_elsewhere(db_session, rulebook)
+
+    with pytest.raises(RulebookQueuedError, match="already queued or being ingested"):
+        await update_markdown(db_session, rulebook, TWO_PAGES.replace("Setup", "Set-up"))
+
+    await db_session.refresh(rulebook)
+    assert (rulebook.markdown, rulebook.status) == (TWO_PAGES, RulebookStatus.PROCESSING)
+
+
 @pytest.mark.parametrize("stored", [None, FIRST_PAGE], ids=["none", "page 1 of 2"])
 async def test_update_markdown_rejects_a_rulebook_without_markdown_for_every_page(
     db_session: AsyncSession, tmp_path: Path, stored: str | None
@@ -331,8 +355,16 @@ async def test_update_markdown_rejects_a_rulebook_without_markdown_for_every_pag
         FIRST_PAGE,
         "<!-- page 2 -->\n\n# Scoring\n\n<!-- page 1 -->\n\n# Setup\n",
         "# Setup\n\n# Scoring\n",
+        "<!-- page 1 -->\n\n# Setup\n\nRoll. <!-- page 2 -->\n\n# Scoring\n",
+        "<!-- page 1 -->\n\n# Setup\n\n  <!-- page 2 -->\n\n# Scoring\n",
     ],
-    ids=["page 2 missing", "out of order", "no page lines"],
+    ids=[
+        "page 2 missing",
+        "out of order",
+        "no page lines",
+        "page 2 inside a line",
+        "page 2 indented",
+    ],
 )
 async def test_update_markdown_rejects_markdown_without_each_page_line_in_order(
     db_session: AsyncSession, tmp_path: Path, edited: str
@@ -384,3 +416,16 @@ async def test_queue_ingestion_rejects_a_rulebook_queued_or_being_ingested(
         await queue_ingestion(db_session, rulebook, reparse=True)
 
     assert rulebook.markdown == TWO_PAGES
+
+
+async def test_queue_ingestion_rejects_a_rulebook_queued_after_it_was_loaded(
+    db_session: AsyncSession, tmp_path: Path
+) -> None:
+    rulebook = await add_parsed_rulebook(db_session, tmp_path, status=RulebookStatus.FAILED)
+    await start_ingestion_elsewhere(db_session, rulebook)
+
+    with pytest.raises(RulebookQueuedError, match="already queued or being ingested"):
+        await queue_ingestion(db_session, rulebook, reparse=True)
+
+    await db_session.refresh(rulebook)
+    assert (rulebook.markdown, rulebook.status) == (TWO_PAGES, RulebookStatus.PROCESSING)

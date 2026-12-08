@@ -222,6 +222,12 @@ def test_split_pages_drops_text_before_the_first_page() -> None:
     assert split_pages("Cover\n\n<!-- page 1 -->\n\nSetup\n") == {1: "\n\nSetup\n"}
 
 
+def test_split_pages_cuts_only_at_lines_that_are_a_page_marker() -> None:
+    markdown = "<!-- page 1 -->\n\nRoll. <!-- page 2 -->\n\n  <!-- page 3 -->\n"
+
+    assert split_pages(markdown) == {1: "\n\nRoll. <!-- page 2 -->\n\n  <!-- page 3 -->\n"}
+
+
 @pytest.mark.parametrize(
     ("markdown", "pages"),
     [
@@ -233,6 +239,10 @@ def test_split_pages_drops_text_before_the_first_page() -> None:
         ("<!-- page 1 -->\n\n<!-- page 3 -->\n", 0),
         ("<!-- page 2 -->\n\n<!-- page 1 -->\n", 0),
         ("<!-- page 1 -->\n\n<!-- page 1 -->\n", 0),
+        # The reader starts a page only at a line that's just its marker, so nothing else counts.
+        ("<!-- page 1 -->\n\nRoll. <!-- page 2 -->\n", 1),
+        ("<!-- page 1 -->\n\n  <!-- page 2 -->\n", 1),
+        ("<!-- page 1 -->\n\n<!-- page 2 --> Roll.\n", 1),
     ],
     ids=[
         "pages 1 to 3",
@@ -243,6 +253,9 @@ def test_split_pages_drops_text_before_the_first_page() -> None:
         "page 2 missing",
         "out of order",
         "page 1 twice",
+        "page 2 inside a line",
+        "page 2 indented",
+        "page 2 followed by text",
     ],
 )
 def test_pages_from_start_counts_the_pages_only_when_numbered_1_to_n(

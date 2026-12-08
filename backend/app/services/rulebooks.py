@@ -2,7 +2,7 @@ import asyncio
 import hashlib
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
@@ -146,16 +146,26 @@ def whole_markdown(rulebook: Rulebook) -> str | None:
     return markdown if markdown and has_every_page(markdown, rulebook.page_count) else None
 
 
-def _check_not_queued(rulebook: Rulebook) -> None:
+async def _queue(
+    session: AsyncSession, rulebook: Rulebook, changes: dict[str, str | None]
+) -> Rulebook:
     # While it's queued or being ingested, a new job or new Markdown would race the one running.
-    if rulebook.status in (RulebookStatus.UPLOADED, RulebookStatus.PROCESSING):
+    # The status is checked in the same statement that sets it, so two requests at once can't
+    # both pass: the second waits for the first's row lock, then sees its status.
+    queued = await session.scalar(
+        update(Rulebook)
+        .where(
+            Rulebook.id == rulebook.id,
+            Rulebook.status.not_in([RulebookStatus.UPLOADED, RulebookStatus.PROCESSING]),
+        )
+        .values(status=RulebookStatus.UPLOADED, error=None, **changes)
+        .returning(Rulebook.id)
+        .execution_options(synchronize_session=False)
+    )
+    if queued is None:
         raise RulebookQueuedError("the rulebook is already queued or being ingested")
-
-
-async def _queue(session: AsyncSession, rulebook: Rulebook) -> Rulebook:
-    rulebook.status = RulebookStatus.UPLOADED
-    rulebook.error = None
     await session.commit()
+    await session.refresh(rulebook)
     return rulebook
 
 
@@ -165,7 +175,6 @@ async def update_markdown(session: AsyncSession, rulebook: Rulebook, markdown: s
     The caller queues it. The new Markdown must keep every page line, 1 to the page count in
     order, because the chunks' page citations come from them.
     """
-    _check_not_queued(rulebook)
     if whole_markdown(rulebook) is None:
         raise InvalidMarkdownError("the rulebook has no Markdown to edit until its parse finishes")
     if not has_every_page(markdown, rulebook.page_count):
@@ -174,8 +183,7 @@ async def update_markdown(session: AsyncSession, rulebook: Rulebook, markdown: s
             f"<!-- page {rulebook.page_count} -->, in order"
         )
 
-    rulebook.markdown = markdown
-    return await _queue(session, rulebook)
+    return await _queue(session, rulebook, {"markdown": markdown})
 
 
 async def queue_ingestion(session: AsyncSession, rulebook: Rulebook, reparse: bool) -> Rulebook:
@@ -184,7 +192,4 @@ async def queue_ingestion(session: AsyncSession, rulebook: Rulebook, reparse: bo
     Its stored Markdown is reused, or finished from its first missing page. With `reparse` it's
     dropped now, so every page is read again even if the backend restarts before the job runs.
     """
-    _check_not_queued(rulebook)
-    if reparse:
-        rulebook.markdown = None
-    return await _queue(session, rulebook)
+    return await _queue(session, rulebook, {"markdown": None} if reparse else {})
