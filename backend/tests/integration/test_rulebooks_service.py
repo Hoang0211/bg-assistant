@@ -357,6 +357,7 @@ async def test_update_markdown_rejects_a_rulebook_without_markdown_for_every_pag
         "# Setup\n\n# Scoring\n",
         "<!-- page 1 -->\n\n# Setup\n\nRoll. <!-- page 2 -->\n\n# Scoring\n",
         "<!-- page 1 -->\n\n# Setup\n\n  <!-- page 2 -->\n\n# Scoring\n",
+        TWO_PAGES + "\n<!-- page 9 --> \n\nVariants.\n",
     ],
     ids=[
         "page 2 missing",
@@ -364,6 +365,7 @@ async def test_update_markdown_rejects_a_rulebook_without_markdown_for_every_pag
         "no page lines",
         "page 2 inside a line",
         "page 2 indented",
+        "a page 9 with a trailing space",
     ],
 )
 async def test_update_markdown_rejects_markdown_without_each_page_line_in_order(

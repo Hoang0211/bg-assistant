@@ -34,9 +34,14 @@ function missingPage(pageCount: number) {
   );
 }
 
-/** Whether each page's `<!-- page N -->` line is there on its own, 1 to the page count in order. */
+/**
+ * Whether each page's `<!-- page N -->` line is there on its own (trailing spaces allowed, as the
+ * backend allows them), 1 to the page count in order.
+ */
 function hasEveryPage(text: string, pageCount: number) {
-  const pages = [...text.matchAll(/^<!-- page (\d+) -->$/gm)].map((match) => Number(match[1]));
+  const pages = [...text.matchAll(/^<!-- page (\d+) -->[ \t]*$/gm)].map((match) =>
+    Number(match[1]),
+  );
   return pages.length === pageCount && pages.every((page, index) => page === index + 1);
 }
 

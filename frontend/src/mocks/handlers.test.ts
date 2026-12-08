@@ -199,7 +199,7 @@ describe("rulebooks", () => {
     async (rulebookId, pageCount) => {
       const { markdown } = await markdownOf(rulebookId);
 
-      const pages = [...(markdown ?? "").matchAll(/<!-- page (\d+) -->/g)].map((match) =>
+      const pages = [...(markdown ?? "").matchAll(/^<!-- page (\d+) -->$/gm)].map((match) =>
         Number(match[1]),
       );
       expect(pages).toEqual(Array.from({ length: pageCount }, (_, index) => index + 1));
@@ -252,11 +252,19 @@ describe("rulebooks", () => {
     };
     // Page 2's line joined onto the end of page 1's last line.
     const joined = rulebookMarkdown[1].replace("\n\n<!-- page 2 -->", " <!-- page 2 -->");
+    const followedByText = rulebookMarkdown[1].replace(
+      "<!-- page 2 -->\n",
+      "<!-- page 2 --> Roll.\n",
+    );
     const renumbered = rulebookMarkdown[1].replace("<!-- page 2 -->", "<!-- page 3 -->");
+    // The backend's reader still starts a page at a marker with trailing spaces.
+    const extraPage = `${rulebookMarkdown[1]}\n<!-- page 17 --> \n\nVariants.\n`;
 
     await expect(saveMarkdown(1, "<!-- page 1 -->\n")).rejects.toMatchObject(missingPage);
     await expect(saveMarkdown(1, joined)).rejects.toMatchObject(missingPage);
+    await expect(saveMarkdown(1, followedByText)).rejects.toMatchObject(missingPage);
     await expect(saveMarkdown(1, renumbered)).rejects.toMatchObject(missingPage);
+    await expect(saveMarkdown(1, extraPage)).rejects.toMatchObject(missingPage);
   });
 
   it("refuse an ingest for a rulebook already being ingested", async () => {

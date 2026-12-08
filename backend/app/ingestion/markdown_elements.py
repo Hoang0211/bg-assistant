@@ -6,7 +6,8 @@ from app.ingestion.chunker import join_page_breaks
 from app.ingestion.elements import PATH_SEPARATOR, Element, ElementKind
 
 # Only a line that's just the marker starts a page, so a marker typed inside a line is text.
-_PAGE_MARKER = re.compile(r"^<!-- page (\d+) -->$", re.MULTILINE)
+# Trailing spaces are allowed, since the reader strips them from every line.
+_PAGE_MARKER = re.compile(r"^<!-- page (\d+) -->[ \t]*$", re.MULTILINE)
 _HEADING = re.compile(r"(#{1,6}) +(.+)")
 _LIST_ITEM = re.compile(r"(?:[-*+]|\d+[.)]) ")
 # A line that's all bold: the parser writes captions and box titles this way.

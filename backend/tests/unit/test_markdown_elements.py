@@ -243,6 +243,8 @@ def test_split_pages_cuts_only_at_lines_that_are_a_page_marker() -> None:
         ("<!-- page 1 -->\n\nRoll. <!-- page 2 -->\n", 1),
         ("<!-- page 1 -->\n\n  <!-- page 2 -->\n", 1),
         ("<!-- page 1 -->\n\n<!-- page 2 --> Roll.\n", 1),
+        # The reader strips trailing spaces from a line, so a marker with them still starts a page.
+        ("<!-- page 1 --> \n\n<!-- page 2 -->\t\n", 2),
     ],
     ids=[
         "pages 1 to 3",
@@ -256,6 +258,7 @@ def test_split_pages_cuts_only_at_lines_that_are_a_page_marker() -> None:
         "page 2 inside a line",
         "page 2 indented",
         "page 2 followed by text",
+        "trailing spaces",
     ],
 )
 def test_pages_from_start_counts_the_pages_only_when_numbered_1_to_n(
