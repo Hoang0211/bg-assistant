@@ -120,6 +120,10 @@ export function PdfViewer({
                 loading={pageLoading}
                 renderAnnotationLayer={false}
                 onRenderSuccess={() => setDrawn(number)}
+                // A page that can't be loaded or drawn ends the turn too, showing react-pdf's
+                // error in place of the last page.
+                onLoadError={() => setDrawn(number)}
+                onRenderError={() => setDrawn(number)}
               />
             </div>
           ))}

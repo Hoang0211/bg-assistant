@@ -63,7 +63,7 @@ export function RulebookDetail({ rulebookId }: { rulebookId: number }) {
       </div>
     );
   }
-  if (rulebooks.isError) {
+  if (rulebooks.isLoadingError) {
     return (
       <ErrorAlert
         title="Couldn't load this rulebook"

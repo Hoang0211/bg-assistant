@@ -28,7 +28,7 @@ export function GameDetail({ gameId }: { gameId: number }) {
       </div>
     );
   }
-  if (game.isError) {
+  if (game.isLoadingError) {
     if (game.error instanceof ApiError && game.error.status === 404) {
       return <NotInLibrary item="game" />;
     }

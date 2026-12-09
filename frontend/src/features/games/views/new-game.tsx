@@ -66,7 +66,7 @@ export function NewGame() {
         <Skeleton className="h-20 w-full" />
       </div>
     );
-  } else if (library.isError) {
+  } else if (library.isLoadingError) {
     // The base-game choices and the genre suggestions come from the library.
     content = (
       <ErrorAlert

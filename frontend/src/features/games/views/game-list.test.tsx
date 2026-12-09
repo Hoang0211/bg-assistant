@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GameRead } from "@/api/types";
@@ -11,11 +11,13 @@ import { staysLoading, url } from "@/mocks/responses";
 import { server } from "@/mocks/server";
 
 function renderList() {
+  const client = createTestQueryClient();
   render(
-    <QueryClientProvider client={createTestQueryClient()}>
+    <QueryClientProvider client={client}>
       <GameList />
     </QueryClientProvider>,
   );
+  return client;
 }
 
 /** The list's games, once loaded, as each card's link. */
@@ -168,5 +170,20 @@ describe("GameList", () => {
     fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
 
     expect(await gameLinks()).toHaveLength(4);
+  });
+
+  it("keeps showing the games when asking for them again fails", async () => {
+    const client = renderList();
+    expect(await gameLinks()).toHaveLength(4);
+
+    server.use(gameHandlers.list.unreachable);
+    await act(async () => {
+      await client.refetchQueries();
+      // TanStack Query tells the page in a timeout of 0 after the fetch.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(await gameLinks()).toHaveLength(4);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

@@ -24,7 +24,7 @@ export function RulebookLibrary() {
       </div>
     );
   }
-  if (rulebooks.isError) {
+  if (rulebooks.isLoadingError) {
     return (
       <ErrorAlert
         title="Couldn't load the rulebooks"

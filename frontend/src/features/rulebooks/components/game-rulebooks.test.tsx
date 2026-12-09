@@ -16,11 +16,13 @@ const SEAFARERS = 2;
 const AZUL = 3;
 
 function renderSection(gameId: number) {
+  const client = createTestQueryClient();
   render(
-    <QueryClientProvider client={createTestQueryClient()}>
+    <QueryClientProvider client={client}>
       <GameRulebooks gameId={gameId} />
     </QueryClientProvider>,
   );
+  return client;
 }
 
 /** How many times the game's rulebooks are asked for from now on. */
@@ -84,6 +86,21 @@ describe("GameRulebooks", () => {
     fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
 
     expect(await screen.findByRole("link", { name: "catan-rules.pdf" })).toBeInTheDocument();
+  });
+
+  it("keeps showing the rulebooks when asking for them again fails", async () => {
+    const client = renderSection(CATAN);
+    await screen.findByRole("link", { name: "catan-rules.pdf" });
+
+    server.use(rulebookHandlers.listForGame.unreachable);
+    await act(async () => {
+      await client.refetchQueries();
+      // TanStack Query tells the page in a timeout of 0 after the fetch.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(screen.getByRole("link", { name: "catan-rules.pdf" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("asks again every few seconds while a rulebook is waiting or being parsed", async () => {

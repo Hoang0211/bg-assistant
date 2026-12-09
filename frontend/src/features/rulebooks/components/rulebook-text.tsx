@@ -63,8 +63,11 @@ function MarkdownForm({ rulebook, markdown }: { rulebook: RulebookRead; markdown
         }),
       ),
     onSuccess: (queued, text) => {
+      // The saved text is no longer an edit: without this the field stays marked as typed over,
+      // and keeps it over the text a later parse writes.
+      form.reset({ markdown: text }, { keepDirtyValues: false });
       queryClient.setQueryData(rulebookMarkdownQuery(rulebook.id).queryKey, { markdown: text });
-      replaceInRulebookLists(queryClient, queued);
+      return replaceInRulebookLists(queryClient, queued);
     },
     onError: (error) => showSaveErrors(form, error),
   });
@@ -154,7 +157,7 @@ export function RulebookText({ rulebook }: { rulebook: RulebookRead }) {
       </div>
     );
   }
-  if (text.isError) {
+  if (text.isLoadingError) {
     return (
       <ErrorAlert
         title="Couldn't load the text"

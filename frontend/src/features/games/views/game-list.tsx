@@ -46,7 +46,7 @@ export function GameList() {
             <Skeleton key={row} className="h-24 w-full rounded-xl" />
           ))}
         </div>
-      ) : results.isError ? (
+      ) : results.isLoadingError ? (
         <ErrorAlert
           title="Couldn't load your games"
           error={results.error}

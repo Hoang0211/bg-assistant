@@ -14,7 +14,10 @@ services:
     env_file: !reset []
     environment:
       LLM_PROVIDER: fake
+      # The model must already be in the cache: a missing one fails at once rather than being
+      # downloaded, and the tests never ask Hugging Face for anything.
+      HF_HUB_OFFLINE: "1"
     volumes: !override
-      - ~/.cache/huggingface:/root/.cache/huggingface
+      - ~/.cache/huggingface:/root/.cache/huggingface:ro
     tmpfs:
       - /app/data

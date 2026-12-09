@@ -41,11 +41,13 @@ const CATAN_RULES = 1;
 const AZUL_RULES = 4;
 
 function renderPage(rulebookId: number) {
+  const client = createTestQueryClient();
   render(
-    <QueryClientProvider client={createTestQueryClient()}>
+    <QueryClientProvider client={client}>
       <RulebookDetail rulebookId={rulebookId} />
     </QueryClientProvider>,
   );
+  return client;
 }
 
 /** How many times the library's rulebooks are asked for from now on. */
@@ -197,6 +199,21 @@ describe("RulebookDetail", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "catan-rules.pdf" }),
     ).toBeInTheDocument();
+  });
+
+  it("keeps showing the rulebook when asking for the list again fails", async () => {
+    const client = renderPage(CATAN_RULES);
+    await screen.findByRole("heading", { level: 1, name: "catan-rules.pdf" });
+
+    server.use(rulebookHandlers.listAll.unreachable);
+    await act(async () => {
+      await client.refetchQueries();
+      // TanStack Query tells the page in a timeout of 0 after the fetch.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(screen.getByRole("heading", { level: 1, name: "catan-rules.pdf" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("asks again every few seconds while a rulebook is being ingested", async () => {

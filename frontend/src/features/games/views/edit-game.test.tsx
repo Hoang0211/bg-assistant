@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { http } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { GameUpdate } from "@/api/types";
@@ -160,5 +160,23 @@ describe("EditGame", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
     expect(await screen.findByLabelText("Name")).toHaveValue("Catan");
+  });
+
+  it.each([
+    ["the game", gameHandlers.get.unreachable],
+    ["the library", gameHandlers.list.unreachable],
+  ])("keeps the form, and what's typed, when asking for %s again fails", async (_case, failing) => {
+    const client = renderPage(CATAN);
+    fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Catan 2" } });
+
+    server.use(failing);
+    await act(async () => {
+      await client.refetchQueries();
+      // TanStack Query tells the page in a timeout of 0 after the fetch.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(screen.getByLabelText("Name")).toHaveValue("Catan 2");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

@@ -8,11 +8,13 @@ import { rulebookHandlers } from "@/mocks/rulebooks";
 import { server } from "@/mocks/server";
 
 function renderLibrary() {
+  const client = createTestQueryClient();
   render(
-    <QueryClientProvider client={createTestQueryClient()}>
+    <QueryClientProvider client={client}>
       <RulebookLibrary />
     </QueryClientProvider>,
   );
+  return client;
 }
 
 /** How many times the library's rulebooks are asked for from now on. */
@@ -77,6 +79,21 @@ describe("RulebookLibrary", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
     expect(await screen.findByRole("list", { name: "Rulebooks" })).toBeInTheDocument();
+  });
+
+  it("keeps showing the rulebooks when asking for them again fails", async () => {
+    const client = renderLibrary();
+    await screen.findByRole("list", { name: "Rulebooks" });
+
+    server.use(rulebookHandlers.listAll.unreachable);
+    await act(async () => {
+      await client.refetchQueries();
+      // TanStack Query tells the page in a timeout of 0 after the fetch.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(screen.getByRole("list", { name: "Rulebooks" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("asks again every few seconds while a rulebook is being ingested", async () => {

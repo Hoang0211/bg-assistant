@@ -1,5 +1,5 @@
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { http } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { gamesQuery } from "@/features/games/api/queries";
@@ -149,6 +149,21 @@ describe("MoveRulebookForm", () => {
       /^Couldn't load your games\. Can't reach the backend/,
     );
     expect(screen.getByRole("button", { name: "Move" })).toBeDisabled();
+  });
+
+  it("can still move when asking for the games again fails", async () => {
+    const { client } = renderForm();
+    await choices();
+
+    server.use(gameHandlers.list.unreachable);
+    await act(async () => {
+      await client.refetchQueries();
+      // TanStack Query tells the page in a timeout of 0 after the fetch.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(screen.queryByText(/Couldn't load your games/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Move" })).toBeEnabled();
   });
 
   it.each([

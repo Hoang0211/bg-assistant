@@ -42,7 +42,7 @@ export function DeleteRulebookDialog({
     onSuccess: () => {
       setOpen(false);
       onDeleted?.();
-      updateRulebookLists(queryClient, (rulebooks) =>
+      return updateRulebookLists(queryClient, (rulebooks) =>
         rulebooks.filter((candidate) => candidate.id !== rulebook.id),
       );
     },

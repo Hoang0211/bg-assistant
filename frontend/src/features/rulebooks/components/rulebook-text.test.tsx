@@ -202,6 +202,27 @@ describe("RulebookText", () => {
     );
   });
 
+  it("shows a later parse's text over an edit it saved before", async () => {
+    const { rerender } = renderText();
+    const textarea = await field();
+    type(textarea, `${STORED}\nA fix.`);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeDisabled());
+    rerender({ ...CATAN_RULES, status: "uploaded" });
+    const reparsed = STORED.replace("95 resource cards", "95 resource cards, read again");
+    server.use(
+      http.get(url("/rulebooks/:rulebookId/markdown"), () =>
+        HttpResponse.json({ markdown: reparsed }),
+      ),
+    );
+
+    // Parse again, once the saved edit was ingested.
+    rerender(CATAN_RULES);
+
+    await waitFor(() => expect(textarea).toHaveValue(reparsed));
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
   it("keeps what's been typed when the text is fetched again, and discards back to the new text", async () => {
     const { client } = renderText();
     const textarea = await field();
@@ -251,5 +272,21 @@ describe("RulebookText", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
     expect(await field()).toHaveValue(STORED);
+  });
+
+  it("keeps the edit when asking for the text again fails", async () => {
+    const { client } = renderText();
+    const textarea = await field();
+    type(textarea, `${STORED}\nA fix.`);
+
+    server.use(rulebookHandlers.markdown.unreachable);
+    await act(async () => {
+      await client.refetchQueries();
+      // TanStack Query tells the page in a timeout of 0 after the fetch.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(textarea).toHaveValue(`${STORED}\nA fix.`);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

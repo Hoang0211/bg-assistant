@@ -36,8 +36,8 @@ export function EditGame({ gameId }: { gameId: number }) {
   if (game.isError && game.error instanceof ApiError && game.error.status === 404) {
     return <NotInLibrary item="game" />;
   }
-  if (game.isError || library.isError) {
-    const failed = game.isError ? game : library;
+  if (game.isLoadingError || library.isLoadingError) {
+    const failed = game.isLoadingError ? game : library;
     return (
       <ErrorAlert
         title="Couldn't load this game"

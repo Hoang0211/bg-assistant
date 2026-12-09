@@ -1,3 +1,4 @@
+import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   allRulebooksQuery,
@@ -9,6 +10,7 @@ import {
 } from "@/features/rulebooks/api/queries";
 import { createTestQueryClient } from "@/lib/query-client";
 import { rulebooks } from "@/mocks/fixtures";
+import { url } from "@/mocks/responses";
 import { server } from "@/mocks/server";
 
 afterEach(() => {
@@ -47,11 +49,11 @@ describe("rulebookMarkdownQuery", () => {
     expect(markdown).toMatch(/^<!-- page 1 -->/);
   });
 
-  it("is left alone when the lists change", () => {
+  it("is left alone when the lists change", async () => {
     const client = createTestQueryClient();
     client.setQueryData(rulebookMarkdownQuery(1).queryKey, { markdown: "text" });
 
-    updateRulebookLists(client, () => []);
+    await updateRulebookLists(client, () => []);
 
     expect(client.getQueryData(rulebookMarkdownQuery(1).queryKey)).toEqual({ markdown: "text" });
   });
@@ -73,15 +75,45 @@ describe("RULEBOOKS_KEY", () => {
   });
 });
 
+describe("updateRulebookLists", () => {
+  it("drops a list request already on its way, so its older answer can't undo the change", async () => {
+    const client = createTestQueryClient();
+    client.setQueryData(allRulebooksQuery().queryKey, rulebooks);
+    const failed = rulebooks.find((rulebook) => rulebook.status === "failed")!;
+    const queued = { ...failed, status: "uploaded" as const };
+    // A poll that read the lists before the change, and answers after it.
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    server.use(
+      http.get(url("/rulebooks"), async () => {
+        await answered;
+        return HttpResponse.json(rulebooks);
+      }),
+    );
+    const polled = client
+      .fetchQuery({ ...allRulebooksQuery(), staleTime: 0 })
+      .catch(() => undefined);
+
+    await replaceInRulebookLists(client, queued);
+    answer();
+    await polled;
+
+    const listed = client.getQueryData(allRulebooksQuery().queryKey);
+    expect(listed?.find((rulebook) => rulebook.id === failed.id)?.status).toBe("uploaded");
+  });
+});
+
 describe("replaceInRulebookLists", () => {
-  it("puts the rulebook in place of its old copy in every list that has it", () => {
+  it("puts the rulebook in place of its old copy in every list that has it", async () => {
     const client = createTestQueryClient();
     const catan = rulebooks.filter((rulebook) => rulebook.game_id === 1);
     client.setQueryData(gameRulebooksQuery(1).queryKey, catan);
     client.setQueryData(allRulebooksQuery().queryKey, rulebooks);
     const renamed = { ...catan[1], filename: "renamed.pdf" };
 
-    replaceInRulebookLists(client, renamed);
+    await replaceInRulebookLists(client, renamed);
 
     expect(client.getQueryData(gameRulebooksQuery(1).queryKey)).toEqual([catan[0], renamed]);
     expect(client.getQueryData(allRulebooksQuery().queryKey)).toEqual(

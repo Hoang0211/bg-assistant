@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { GameDetail } from "@/features/games/views/game-detail";
 import { createTestQueryClient } from "@/lib/query-client";
@@ -15,11 +15,13 @@ const AZUL = 3;
 const PANDEMIC = 4;
 
 function renderGame(gameId: number) {
+  const client = createTestQueryClient();
   render(
-    <QueryClientProvider client={createTestQueryClient()}>
+    <QueryClientProvider client={client}>
       <GameDetail gameId={gameId} />
     </QueryClientProvider>,
   );
+  return client;
 }
 
 describe("GameDetail", () => {
@@ -127,6 +129,21 @@ describe("GameDetail", () => {
     fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
 
     expect(await screen.findByRole("heading", { level: 1, name: "Catan" })).toBeInTheDocument();
+  });
+
+  it("keeps showing the game when asking for it again fails", async () => {
+    const client = renderGame(CATAN);
+    await screen.findByRole("heading", { level: 1, name: "Catan" });
+
+    server.use(gameHandlers.get.unreachable);
+    await act(async () => {
+      await client.refetchQueries();
+      // TanStack Query tells the page in a timeout of 0 after the fetch.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(screen.getByRole("heading", { level: 1, name: "Catan" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("tells its delete dialog that a base game's expansions stay", async () => {

@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { http } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, NetworkError } from "@/api/client";
@@ -204,5 +204,20 @@ describe("NewGame", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
     expect(await screen.findByLabelText("Name")).toBeInTheDocument();
+  });
+
+  it("keeps the form, and what's typed, when asking for the library again fails", async () => {
+    const client = renderPage();
+    await fillIn("Root");
+
+    server.use(gameHandlers.list.unreachable);
+    await act(async () => {
+      await client.refetchQueries();
+      // TanStack Query tells the page in a timeout of 0 after the fetch.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(screen.getByLabelText("Name")).toHaveValue("Root");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

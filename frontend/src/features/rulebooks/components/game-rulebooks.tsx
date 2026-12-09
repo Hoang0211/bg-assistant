@@ -33,7 +33,7 @@ export function GameRulebooks({ gameId }: { gameId: number }) {
         <Skeleton className="h-12 w-full" />
       </div>
     );
-  } else if (rulebooks.isError) {
+  } else if (rulebooks.isLoadingError) {
     list = (
       <ErrorAlert
         title="Couldn't load the rulebooks"

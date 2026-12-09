@@ -56,7 +56,7 @@ export function MoveRulebookForm({
   const message =
     errors.game_id?.message ??
     errors.root?.save?.message ??
-    (games.isError ? `Couldn't load your games. ${errorMessage(games.error)}` : undefined);
+    (games.isLoadingError ? `Couldn't load your games. ${errorMessage(games.error)}` : undefined);
   const choices = games.data?.filter((game) => game.id !== rulebook.game_id) ?? [];
 
   return (
@@ -92,7 +92,7 @@ export function MoveRulebookForm({
           </NativeSelectOption>
         ))}
       </NativeSelect>
-      <Button type="submit" size="sm" disabled={!games.isSuccess || move.isPending}>
+      <Button type="submit" size="sm" disabled={games.data === undefined || move.isPending}>
         {move.isPending ? "Moving…" : "Move"}
       </Button>
       <Button type="button" variant="ghost" size="sm" onClick={onDone}>

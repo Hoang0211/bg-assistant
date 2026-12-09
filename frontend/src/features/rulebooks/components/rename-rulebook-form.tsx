@@ -43,10 +43,10 @@ export function RenameRulebookForm({
           body: { filename },
         }),
       ),
-    onSuccess: (renamed) => {
+    onSuccess: async (renamed) => {
       // The new name shows at once; the lists then ask again, since a new name can change a
       // rulebook's place in them, and the backend's order is the one to show.
-      replaceInRulebookLists(queryClient, renamed);
+      await replaceInRulebookLists(queryClient, renamed);
       void queryClient.invalidateQueries({ queryKey: RULEBOOK_LISTS_KEY });
       onDone();
     },
