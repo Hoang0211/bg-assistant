@@ -72,6 +72,7 @@
               "anyOf": [
                 {
                   "type": "integer",
+                  "maximum": 2147483647,
                   "minimum": 1
                 },
                 {
@@ -105,7 +106,9 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "integer"
+                  "type": "integer",
+                  "maximum": 2147483647,
+                  "minimum": -2147483648
                 },
                 {
                   "type": "null"
@@ -1096,7 +1099,9 @@
           "game_id": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": -2147483648.0
               },
               {
                 "type": "null"
@@ -1107,7 +1112,9 @@
           },
           "expansion_ids": {
             "items": {
-              "type": "integer"
+              "type": "integer",
+              "maximum": 2147483647.0,
+              "minimum": -2147483648.0
             },
             "type": "array",
             "title": "Expansion Ids",
@@ -1220,7 +1227,9 @@
           "game_id": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": -2147483648.0
               },
               {
                 "type": "null"
@@ -1231,7 +1240,9 @@
           },
           "expansion_ids": {
             "items": {
-              "type": "integer"
+              "type": "integer",
+              "maximum": 2147483647.0,
+              "minimum": -2147483648.0
             },
             "type": "array",
             "title": "Expansion Ids",
@@ -1258,7 +1269,9 @@
           "game_id": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": -2147483648.0
               },
               {
                 "type": "null"
@@ -1269,7 +1282,9 @@
           },
           "expansion_ids": {
             "items": {
-              "type": "integer"
+              "type": "integer",
+              "maximum": 2147483647.0,
+              "minimum": -2147483648.0
             },
             "type": "array",
             "title": "Expansion Ids",
@@ -1530,6 +1545,8 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": -2147483648.0,
                 "description": "The base game this expansion belongs to; only for expansions, and null while the base game isn't in the library."
               },
               {
@@ -1542,6 +1559,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
                 "minimum": 1.0
               },
               {
@@ -1554,6 +1572,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
                 "minimum": 1.0
               },
               {
@@ -1566,6 +1585,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
                 "minimum": 0.0
               },
               {
@@ -1578,6 +1598,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
                 "minimum": 1.0
               },
               {
@@ -1590,6 +1611,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
                 "minimum": 1.0
               },
               {
@@ -1602,6 +1624,8 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": -2147483648.0,
                 "description": "Year of first publication."
               },
               {
@@ -1669,6 +1693,8 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": -2147483648.0,
                 "description": "The base game this expansion belongs to; only for expansions, and null while the base game isn't in the library."
               },
               {
@@ -1681,6 +1707,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
                 "minimum": 1.0
               },
               {
@@ -1693,6 +1720,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
                 "minimum": 1.0
               },
               {
@@ -1705,6 +1733,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
                 "minimum": 0.0
               },
               {
@@ -1717,6 +1746,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
                 "minimum": 1.0
               },
               {
@@ -1729,6 +1759,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
                 "minimum": 1.0
               },
               {
@@ -1741,6 +1772,8 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": -2147483648.0,
                 "description": "Year of first publication."
               },
               {
@@ -1838,6 +1871,8 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": -2147483648.0,
                 "description": "The base game this expansion belongs to; only for expansions, and null while the base game isn't in the library."
               },
               {
@@ -1850,6 +1885,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
                 "minimum": 1.0
               },
               {
@@ -1862,6 +1898,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
                 "minimum": 1.0
               },
               {
@@ -1874,6 +1911,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
                 "minimum": 0.0
               },
               {
@@ -1886,6 +1924,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
                 "minimum": 1.0
               },
               {
@@ -1898,6 +1937,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
                 "minimum": 1.0
               },
               {
@@ -1910,6 +1950,8 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": -2147483648.0,
                 "description": "Year of first publication."
               },
               {
@@ -2316,7 +2358,9 @@
           "game_id": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": -2147483648.0
               },
               {
                 "type": "null"

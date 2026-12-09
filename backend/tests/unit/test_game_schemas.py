@@ -1,7 +1,10 @@
 import pytest
 from pydantic import ValidationError
 
-from app.schemas.games import GameCreate, GameUpdate
+from app.schemas.games import GameCreate, GameFilters, GameUpdate
+
+# Just past each end of Postgres's `integer`, the type of every number and id column.
+OUT_OF_RANGE = [2_147_483_648, -2_147_483_649]
 
 
 def test_valid_game_is_accepted() -> None:
@@ -75,6 +78,51 @@ def test_publisher_longer_than_its_column_is_rejected(
 def test_update_rejects_values_outside_the_shared_limits() -> None:
     with pytest.raises(ValidationError):
         GameUpdate.model_validate({"min_players": 0})
+
+
+@pytest.mark.parametrize("value", OUT_OF_RANGE)
+@pytest.mark.parametrize(
+    "field",
+    [
+        "base_game_id",
+        "min_players",
+        "max_players",
+        "min_age",
+        "min_play_time_minutes",
+        "max_play_time_minutes",
+        "year",
+    ],
+)
+@pytest.mark.parametrize("schema", [GameCreate, GameUpdate])
+def test_a_number_past_its_column_is_rejected(
+    schema: type[GameCreate] | type[GameUpdate], field: str, value: int
+) -> None:
+    with pytest.raises(ValidationError, match=field):
+        schema.model_validate({"name": "Catan", "is_expansion": True, field: value})
+
+
+def test_numbers_at_the_ends_of_their_column_are_accepted() -> None:
+    game = GameCreate.model_validate(
+        {
+            "name": "Catan",
+            "is_expansion": True,
+            "base_game_id": 2_147_483_647,
+            "min_players": 2_147_483_647,
+            "max_players": 2_147_483_647,
+            "min_age": 2_147_483_647,
+            "max_play_time_minutes": 2_147_483_647,
+            "year": -2_147_483_648,
+        }
+    )
+
+    assert game.year == -2_147_483_648
+
+
+@pytest.mark.parametrize("value", OUT_OF_RANGE)
+@pytest.mark.parametrize("field", ["players", "base_game_id"])
+def test_filters_reject_a_number_past_its_column(field: str, value: int) -> None:
+    with pytest.raises(ValidationError, match=field):
+        GameFilters.model_validate({field: value})
 
 
 def test_update_dumps_only_the_fields_that_were_sent() -> None:

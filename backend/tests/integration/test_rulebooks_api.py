@@ -323,11 +323,15 @@ async def test_get_rulebook_markdown_returns_null_until_every_page_is_parsed(
     assert response.json() == {"markdown": None}
 
 
-async def test_get_rulebook_markdown_returns_404_for_an_unknown_id(api_client: AsyncClient) -> None:
-    response = await api_client.get("/api/rulebooks/999/markdown")
+# Past each end of Postgres's `integer` too: an id no row can have.
+@pytest.mark.parametrize("rulebook_id", [999, 2_147_483_648, -2_147_483_649])
+async def test_get_rulebook_markdown_returns_404_for_an_unknown_id(
+    api_client: AsyncClient, rulebook_id: int
+) -> None:
+    response = await api_client.get(f"/api/rulebooks/{rulebook_id}/markdown")
 
     assert response.status_code == 404
-    assert response.json() == {"detail": "rulebook 999 does not exist"}
+    assert response.json() == {"detail": f"rulebook {rulebook_id} does not exist"}
 
 
 async def test_put_rulebook_markdown_returns_200_and_queues_the_rulebook(

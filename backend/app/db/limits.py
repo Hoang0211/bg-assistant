@@ -1,0 +1,20 @@
+"""The range of Postgres's `integer`, the type of every id and number column.
+
+A value outside it can't be stored or looked up: the database raises an error, which would be a
+500. Fields that take one refuse it (a 422), and an id outside it is one no row can have (a 404).
+"""
+
+from typing import Annotated
+
+from pydantic import Field
+
+INT_MIN = -2_147_483_648
+INT_MAX = 2_147_483_647
+
+# A number for an `integer` column; types built on it can narrow the range further.
+DbInt = Annotated[int, Field(ge=INT_MIN, le=INT_MAX)]
+
+
+def fits_integer(value: int) -> bool:
+    """Whether the value fits an `integer` column; an id that doesn't can't be any row's."""
+    return INT_MIN <= value <= INT_MAX

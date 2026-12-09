@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
+from app.db.limits import fits_integer
 from app.db.models import Game, Rulebook, RulebookStatus
 from app.errors import NotFoundError, RuleViolationError, TooLargeError
 from app.ingestion.markdown_elements import has_every_page
@@ -105,7 +106,7 @@ async def add_rulebook(
 
 async def get_rulebook(session: AsyncSession, rulebook_id: int) -> Rulebook:
     """Return the rulebook with its id, or raise RulebookNotFoundError."""
-    rulebook = await session.get(Rulebook, rulebook_id)
+    rulebook = await session.get(Rulebook, rulebook_id) if fits_integer(rulebook_id) else None
     if rulebook is None:
         raise RulebookNotFoundError(f"rulebook {rulebook_id} does not exist")
     return rulebook

@@ -3,6 +3,7 @@ from typing import Annotated, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.db.limits import DbInt
 from app.db.models import RulebookStatus
 
 
@@ -33,7 +34,7 @@ class RulebookUpdate(BaseModel):
 
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
-    game_id: int | None = None
+    game_id: DbInt | None = None
     filename: Annotated[str, Field(min_length=1, max_length=255)] | None = None
 
     @model_validator(mode="after")

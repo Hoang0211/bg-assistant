@@ -4,6 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.chat.history import HistoryMessage
 from app.chat.streaming import ClarificationEvent
+from app.db.limits import DbInt
 
 
 class ChatScope(BaseModel):
@@ -11,12 +12,12 @@ class ChatScope(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    game_id: int | None = Field(
+    game_id: DbInt | None = Field(
         default=None,
         description="A base game, or an expansion whose base game isn't in the library; null "
         "for none, so the assistant asks which game when it needs one.",
     )
-    expansion_ids: list[int] = Field(default=[], description="Expansions of that game.")
+    expansion_ids: list[DbInt] = Field(default=[], description="Expansions of that game.")
 
 
 class ConversationCreate(ChatScope):

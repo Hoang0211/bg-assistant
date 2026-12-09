@@ -1,3 +1,4 @@
+import pytest
 from httpx2 import AsyncClient
 
 from tests.helpers import post_game
@@ -60,11 +61,15 @@ async def test_get_game_returns_200_with_the_stored_game(api_client: AsyncClient
     assert response.json() == game
 
 
-async def test_get_game_returns_404_for_an_unknown_id(api_client: AsyncClient) -> None:
-    response = await api_client.get("/api/games/999")
+# Past each end of Postgres's `integer` too: an id no row can have.
+@pytest.mark.parametrize("game_id", [999, 2_147_483_648, -2_147_483_649])
+async def test_get_game_returns_404_for_an_unknown_id(
+    api_client: AsyncClient, game_id: int
+) -> None:
+    response = await api_client.get(f"/api/games/{game_id}")
 
     assert response.status_code == 404
-    assert response.json() == {"detail": "game 999 does not exist"}
+    assert response.json() == {"detail": f"game {game_id} does not exist"}
 
 
 async def test_get_game_returns_422_for_a_non_integer_id(api_client: AsyncClient) -> None:

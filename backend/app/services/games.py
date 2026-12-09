@@ -3,6 +3,7 @@ from pathlib import Path
 from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.limits import fits_integer
 from app.db.models import Game, Rulebook
 from app.errors import NotFoundError, RuleViolationError
 from app.schemas.games import GameCreate, GameFilters, GameUpdate
@@ -39,7 +40,7 @@ async def create_game(session: AsyncSession, data: GameCreate) -> Game:
 
 async def get_game(session: AsyncSession, game_id: int) -> Game:
     """Return the game with this id, or raise GameNotFoundError."""
-    game = await session.get(Game, game_id)
+    game = await session.get(Game, game_id) if fits_integer(game_id) else None
     if game is None:
         raise GameNotFoundError(f"game {game_id} does not exist")
     return game
