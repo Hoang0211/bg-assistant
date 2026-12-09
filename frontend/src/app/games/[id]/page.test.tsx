@@ -21,10 +21,8 @@ describe("GamePage", () => {
     expect(page.props).toEqual({ gameId: 12 });
   });
 
-  it.each(["abc", "0", "007", "1.5", "-1", "1e3", " 1"])(
-    "shows the not-found page for an id that can't be a game's: %j",
-    async (id) => {
-      await expect(open(id)).rejects.toThrow("not found");
-    },
-  );
+  // Every id that's refused is in gameIdOrNotFound's tests.
+  it("shows the not-found page for an id that can't be a game's", async () => {
+    await expect(open("abc")).rejects.toThrow("not found");
+  });
 });

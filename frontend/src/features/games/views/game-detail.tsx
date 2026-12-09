@@ -10,20 +10,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { gameQuery, gamesQuery } from "@/features/games/api/queries";
 import { DeleteGameDialog } from "@/features/games/components/delete-game-dialog";
 import { ExpansionNote, GenreBadges } from "@/features/games/components/game-summary";
+import { NotInLibrary } from "@/features/games/components/not-in-library";
 import { formatFacts, formatPublished } from "@/features/games/utils/format";
 import { GameRulebooks } from "@/features/rulebooks/components/game-rulebooks";
-
-function NotInLibrary() {
-  return (
-    <div className="rounded-xl border border-dashed p-8 text-center">
-      <p className="font-medium">This game isn&apos;t in your library</p>
-      <p className="text-muted-foreground mt-1 text-sm">It may have been deleted.</p>
-      <Link href="/games" className={buttonVariants({ variant: "outline", className: "mt-4" })}>
-        Back to games
-      </Link>
-    </div>
-  );
-}
 
 /** A game's details, its expansions and its actions. */
 export function GameDetail({ gameId }: { gameId: number }) {
