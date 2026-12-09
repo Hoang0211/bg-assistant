@@ -4,7 +4,7 @@ import { ApiError, NetworkError } from "@/api/client";
 import { ErrorAlert } from "@/components/error-alert";
 
 const meta = {
-  title: "UI/ErrorAlert",
+  title: "Shared/ErrorAlert",
   component: ErrorAlert,
   args: { title: "Couldn't load the games", onRetry: fn() },
 } satisfies Meta<typeof ErrorAlert>;

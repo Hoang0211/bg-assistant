@@ -86,7 +86,10 @@ bg-assistant/
 │  │  ├─ app/             routes: / (a new chat), games/, games/[id]/, games/[id]/edit/, games/new/,
 │  │  │                   rulebooks/, chat/[conversationId]/ (/chat redirects to /)
 │  │  ├─ components/      site-header.tsx (the app's navigation); ui/: shadcn components
-│  │  ├─ features/        health/, games/, rulebooks/, chat/ (stories and tests next to each component)
+│  │  ├─ features/        health/, games/, rulebooks/, chat/, each split as it needs into views/
+│  │  │                   (what a route renders), components/ (what views are built from),
+│  │  │                   api/ (query keys and fetches) and utils/ (helpers); stories and tests
+│  │  │                   sit next to the file they cover
 │  │  ├─ api/             generated types (schema.d.ts) and fetch clients
 │  │  └─ mocks/           MSW handlers per resource with named variants, one fixture library and a
 │  │                      sample PDF; shared by Storybook and Vitest

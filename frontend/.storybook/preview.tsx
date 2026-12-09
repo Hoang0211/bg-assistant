@@ -9,6 +9,22 @@ const preview: Preview = {
   parameters: {
     // Mock the App Router's hooks (usePathname, useRouter); a story sets its URL with nextjs.navigation.
     nextjs: { appDirectory: true },
+    // Titles follow the folders: the shared components first, then each feature with its views
+    // before its components. Health is a small part of the layout, so it goes last.
+    options: {
+      storySort: {
+        order: [
+          "Shared",
+          "Games",
+          ["Views", "Components"],
+          "Rulebooks",
+          ["Views", "Components"],
+          "Chat",
+          ["Views", "Components"],
+          "Health",
+        ],
+      },
+    },
     controls: {
       matchers: {
         color: /(background|color)$/i,

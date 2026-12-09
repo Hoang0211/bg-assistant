@@ -1,12 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, waitFor } from "storybook/test";
-import { HealthBanner } from "@/features/health/health-banner";
+import { HealthBanner } from "@/features/health/components/health-banner";
 import { healthHandlers } from "@/mocks/health";
 
 const BANNER = { name: "Connection problem" };
 
 const meta = {
-  title: "Features/HealthBanner",
+  title: "Health/Components/HealthBanner",
   component: HealthBanner,
   parameters: { layout: "fullscreen" },
 } satisfies Meta<typeof HealthBanner>;

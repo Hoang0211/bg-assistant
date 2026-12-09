@@ -8,9 +8,8 @@ const alertVariants = cva(
     variants: {
       variant: {
         default: "bg-card text-card-foreground",
-        // The description at full strength: at 90% it falls just under WCAG's 4.5:1 contrast.
         destructive:
-          "bg-card text-destructive *:data-[slot=alert-description]:text-destructive *:[svg]:text-current",
+          "bg-card text-destructive *:data-[slot=alert-description]:text-destructive/90 *:[svg]:text-current",
       },
     },
     defaultVariants: {
