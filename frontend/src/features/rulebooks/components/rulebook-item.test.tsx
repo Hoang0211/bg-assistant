@@ -10,11 +10,11 @@ function fixture(filename: string): RulebookRead {
   return rulebooks.find((rulebook) => rulebook.filename === filename)!;
 }
 
-function renderItem(rulebook: RulebookRead) {
+function renderItem(rulebook: RulebookRead, inLibrary = false) {
   render(
     <QueryClientProvider client={createTestQueryClient()}>
       <ul>
-        <RulebookItem rulebook={rulebook} />
+        <RulebookItem rulebook={rulebook} inLibrary={inLibrary} />
       </ul>
     </QueryClientProvider>,
   );
@@ -90,5 +90,35 @@ describe("RulebookItem", () => {
     renderItem(fixture("catan-rules.pdf"));
 
     expect(screen.getByRole("button", { name: "Delete catan-rules.pdf" })).toBeInTheDocument();
+  });
+
+  it("names no game and can't move on its game's page", () => {
+    renderItem(fixture("catan-rules.pdf"));
+
+    expect(screen.queryByRole("link", { name: "Catan" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Move/ })).not.toBeInTheDocument();
+  });
+
+  it("links to its game in the library's list", () => {
+    renderItem(fixture("seafarers-rules.pdf"), true);
+
+    expect(screen.getByRole("link", { name: "Catan: Seafarers" })).toHaveAttribute(
+      "href",
+      "/games/2",
+    );
+  });
+
+  it("swaps the name for a move form in the library's list, and back with focus on Move", async () => {
+    renderItem(fixture("catan-rules.pdf"), true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Move catan-rules.pdf" }));
+
+    expect(screen.getByRole("combobox", { name: "Move catan-rules.pdf to" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "catan-rules.pdf" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Move catan-rules.pdf" })).toHaveFocus();
   });
 });

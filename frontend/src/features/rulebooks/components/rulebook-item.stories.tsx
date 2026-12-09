@@ -47,3 +47,15 @@ export const Renaming: Story = {
     await expect(canvas.getByRole("textbox", { name: "Rulebook name" })).toHaveFocus();
   },
 };
+
+/** In the library's list: it names its game, and can move to another. */
+export const InLibrary: Story = { args: { inLibrary: true } };
+
+/** Move pressed in the library's list: the name becomes a choice of games. */
+export const Moving: Story = {
+  args: { inLibrary: true },
+  async play({ canvas, userEvent }) {
+    await userEvent.click(canvas.getByRole("button", { name: "Move catan-rules.pdf" }));
+    await expect(canvas.getByRole("combobox", { name: "Move catan-rules.pdf to" })).toHaveFocus();
+  },
+};

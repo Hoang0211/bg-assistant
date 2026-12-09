@@ -9,10 +9,7 @@ import { AddRulebooksButton } from "@/features/rulebooks/components/add-rulebook
 import { RulebookItem } from "@/features/rulebooks/components/rulebook-item";
 import { UploadList } from "@/features/rulebooks/components/upload-list";
 import { useRulebookUploads } from "@/features/rulebooks/hooks/use-rulebook-uploads";
-import { isIngesting } from "@/features/rulebooks/utils/status";
-
-/** How often a game's rulebooks are asked for again while any is waiting or being parsed. */
-export const INGEST_POLL_MS = 3_000;
+import { pollWhileIngesting } from "@/features/rulebooks/utils/status";
 
 /**
  * A game's rulebooks, each with its status, and a button to add more. The list asks again every
@@ -22,7 +19,7 @@ export function GameRulebooks({ gameId }: { gameId: number }) {
   const headingId = useId();
   const rulebooks = useQuery({
     ...gameRulebooksQuery(gameId),
-    refetchInterval: (query) => (query.state.data?.some(isIngesting) ? INGEST_POLL_MS : false),
+    refetchInterval: pollWhileIngesting,
   });
   const { uploads, add, retry, remove } = useRulebookUploads();
   // A saved upload leaves this list: the rulebooks list above shows it now.

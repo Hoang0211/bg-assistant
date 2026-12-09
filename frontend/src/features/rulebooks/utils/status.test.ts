@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { RulebookRead } from "@/api/types";
-import { emptyPagesWarning, isIngesting } from "@/features/rulebooks/utils/status";
+import {
+  emptyPagesWarning,
+  INGEST_POLL_MS,
+  isIngesting,
+  pollWhileIngesting,
+} from "@/features/rulebooks/utils/status";
 import { rulebooks } from "@/mocks/fixtures";
 
 function rulebook(fields: Partial<RulebookRead>): RulebookRead {
@@ -15,6 +20,27 @@ describe("isIngesting", () => {
     ["failed", false],
   ] as const)("says a rulebook %s is being ingested: %s", (status, expected) => {
     expect(isIngesting(rulebook({ status }))).toBe(expected);
+  });
+});
+
+describe("pollWhileIngesting", () => {
+  function poll(data?: RulebookRead[]) {
+    return pollWhileIngesting({ state: { data } });
+  }
+
+  it("asks again every few seconds while any rulebook is being ingested", () => {
+    expect(poll([rulebook({ status: "ready" }), rulebook({ status: "processing" })])).toBe(
+      INGEST_POLL_MS,
+    );
+  });
+
+  it("stops once every rulebook is ready or failed", () => {
+    expect(poll([rulebook({ status: "ready" }), rulebook({ status: "failed" })])).toBe(false);
+  });
+
+  it("doesn't ask again before the list has loaded, or for an empty one", () => {
+    expect(poll(undefined)).toBe(false);
+    expect(poll([])).toBe(false);
   });
 });
 

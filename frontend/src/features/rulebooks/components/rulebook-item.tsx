@@ -1,38 +1,50 @@
 "use client";
 
-import { Pencil, TriangleAlert } from "lucide-react";
+import { ArrowRightLeft, Pencil, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { RulebookRead } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { DeleteRulebookDialog } from "@/features/rulebooks/components/delete-rulebook-dialog";
+import { MoveRulebookForm } from "@/features/rulebooks/components/move-rulebook-form";
 import { RenameRulebookForm } from "@/features/rulebooks/components/rename-rulebook-form";
 import { RulebookStatus } from "@/features/rulebooks/components/rulebook-status";
 import { emptyPagesWarning } from "@/features/rulebooks/utils/status";
 
+type Editing = "rename" | "move" | null;
+
 /**
  * A rulebook in a list: its name, linking to its page, its page count and status, why its ingest
- * failed or which pages kept no text, and Rename and Delete.
+ * failed or which pages kept no text, and Rename and Delete. In the library's list (`inLibrary`)
+ * it also names its game, linking to it, and can move to another game.
  */
-export function RulebookItem({ rulebook }: { rulebook: RulebookRead }) {
-  const [renaming, setRenaming] = useState(false);
+export function RulebookItem({
+  rulebook,
+  inLibrary = false,
+}: {
+  rulebook: RulebookRead;
+  inLibrary?: boolean;
+}) {
+  const [editing, setEditing] = useState<Editing>(null);
   const renameButton = useRef<HTMLButtonElement>(null);
-  const wasRenaming = useRef(false);
+  const moveButton = useRef<HTMLButtonElement>(null);
+  const wasEditing = useRef<Editing>(null);
   useEffect(() => {
-    // Once the form closes, focus goes back to Rename rather than to the page's start.
-    if (wasRenaming.current && !renaming) {
-      renameButton.current?.focus();
+    // Once a form closes, focus goes back to the button that opened it, not to the page's start.
+    if (wasEditing.current && !editing) {
+      (wasEditing.current === "rename" ? renameButton : moveButton).current?.focus();
     }
-    wasRenaming.current = renaming;
-  }, [renaming]);
+    wasEditing.current = editing;
+  }, [editing]);
+  const close = () => setEditing(null);
   const warning = rulebook.status === "ready" ? emptyPagesWarning(rulebook) : null;
   const pages = rulebook.page_count === 1 ? "1 page" : `${rulebook.page_count} pages`;
 
   return (
     <li className="space-y-1 rounded-lg border p-3">
-      {renaming ? (
-        <RenameRulebookForm rulebook={rulebook} onDone={() => setRenaming(false)} />
-      ) : (
+      {editing === "rename" && <RenameRulebookForm rulebook={rulebook} onDone={close} />}
+      {editing === "move" && <MoveRulebookForm rulebook={rulebook} onDone={close} />}
+      {editing === null && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <Link
@@ -41,6 +53,14 @@ export function RulebookItem({ rulebook }: { rulebook: RulebookRead }) {
             >
               {rulebook.filename}
             </Link>
+            {inLibrary && (
+              <Link
+                href={`/games/${rulebook.game_id}`}
+                className="text-muted-foreground text-sm underline underline-offset-3"
+              >
+                {rulebook.game_name}
+              </Link>
+            )}
             <span className="text-muted-foreground text-sm">{pages}</span>
             <RulebookStatus status={rulebook.status} />
           </div>
@@ -50,11 +70,23 @@ export function RulebookItem({ rulebook }: { rulebook: RulebookRead }) {
               variant="ghost"
               size="sm"
               aria-label={`Rename ${rulebook.filename}`}
-              onClick={() => setRenaming(true)}
+              onClick={() => setEditing("rename")}
             >
               <Pencil aria-hidden="true" />
               Rename
             </Button>
+            {inLibrary && (
+              <Button
+                ref={moveButton}
+                variant="ghost"
+                size="sm"
+                aria-label={`Move ${rulebook.filename}`}
+                onClick={() => setEditing("move")}
+              >
+                <ArrowRightLeft aria-hidden="true" />
+                Move
+              </Button>
+            )}
             <DeleteRulebookDialog rulebook={rulebook} />
           </div>
         </div>

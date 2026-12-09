@@ -5,8 +5,16 @@ import type { RulebookRead } from "@/api/types";
 /** Every rulebook query's key starts with this, so invalidating it marks them all out of date. */
 export const RULEBOOKS_KEY = ["rulebooks"] as const;
 
-/** Every list of rulebooks (a game's, and later the library's) starts with this key. */
+/** Every list of rulebooks, the library's and each game's, starts with this key. */
 export const RULEBOOK_LISTS_KEY = [...RULEBOOKS_KEY, "list"] as const;
+
+/** Every rulebook in the library, by game name and then file name, each with its game's name. */
+export function allRulebooksQuery() {
+  return queryOptions({
+    queryKey: [...RULEBOOK_LISTS_KEY, "all"],
+    queryFn: ({ signal }) => unwrap(api.GET("/api/rulebooks", { signal })),
+  });
+}
 
 /** A game's rulebooks, by file name. */
 export function gameRulebooksQuery(gameId: number) {

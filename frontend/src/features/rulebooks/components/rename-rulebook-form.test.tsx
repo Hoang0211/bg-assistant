@@ -79,6 +79,8 @@ describe("RenameRulebookForm", () => {
         .getQueryData<RulebookRead[]>(gameRulebooksQuery(1).queryKey)
         ?.map((rulebook) => rulebook.filename),
     ).toEqual(["catan-almanac.pdf", "Catan base rules.pdf"]);
+    // A new name can change its place, so the list asks again for the backend's order.
+    expect(client.getQueryState(gameRulebooksQuery(1).queryKey)?.isInvalidated).toBe(true);
   });
 
   it("closes without sending anything when the name hasn't changed", async () => {

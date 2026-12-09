@@ -129,6 +129,7 @@ export const rulebookHandlers = {
     ok: http.get(all, () => HttpResponse.json<RulebookRead[]>(rulebooks)),
     empty: http.get(all, () => HttpResponse.json<RulebookRead[]>([])),
     loading: http.get(all, staysLoading()),
+    unreachable: http.get(all, () => HttpResponse.error()),
   },
   file: {
     /** A PDF with the rulebook's page count, so a citation's page exists. */

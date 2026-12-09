@@ -5,6 +5,17 @@ export function isIngesting(rulebook: RulebookRead): boolean {
   return rulebook.status === "uploaded" || rulebook.status === "processing";
 }
 
+/** How often a list of rulebooks is asked for again while any is waiting or being ingested. */
+export const INGEST_POLL_MS = 3_000;
+
+/**
+ * A rulebook list's `refetchInterval`: every few seconds while any of its rulebooks is being
+ * ingested, so each status changes on its own, and never once all are ready or failed.
+ */
+export function pollWhileIngesting(query: { state: { data?: RulebookRead[] } }): number | false {
+  return query.state.data?.some(isIngesting) ? INGEST_POLL_MS : false;
+}
+
 /**
  * The warning for a ready rulebook's pages where no text was kept, e.g. "No text was kept on pages
  * 3 and 8.", or null when every page kept some.
