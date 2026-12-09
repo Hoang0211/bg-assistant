@@ -3,6 +3,7 @@ import hashlib
 from pathlib import Path
 
 from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
@@ -39,16 +40,8 @@ class InvalidMarkdownError(RuleViolationError):
     has no whole Markdown to edit yet."""
 
 
-async def add_rulebook(
-    session: AsyncSession, game: Game, filename: str, data: bytes, upload_dir: Path
-) -> Rulebook:
-    """Store a PDF as one of the game's rulebooks; nothing is kept if any step fails."""
-    max_upload_mb = get_settings().max_upload_mb
-    if len(data) > max_upload_mb * 1024 * 1024:
-        raise RulebookTooLargeError(f"the PDF is over {max_upload_mb} MB")
-
-    sha256 = hashlib.sha256(data).hexdigest()
-
+async def _raise_if_stored(session: AsyncSession, sha256: str) -> None:
+    """Raise DuplicateRulebookError, naming the rulebook and its game, if this PDF is stored."""
     existing = (
         await session.execute(
             select(Rulebook, Game.name)
@@ -66,6 +59,18 @@ async def add_rulebook(
                 "name": game_name,
             },
         )
+
+
+async def add_rulebook(
+    session: AsyncSession, game: Game, filename: str, data: bytes, upload_dir: Path
+) -> Rulebook:
+    """Store a PDF as one of the game's rulebooks; nothing is kept if any step fails."""
+    max_upload_mb = get_settings().max_upload_mb
+    if len(data) > max_upload_mb * 1024 * 1024:
+        raise RulebookTooLargeError(f"the PDF is over {max_upload_mb} MB")
+
+    sha256 = hashlib.sha256(data).hexdigest()
+    await _raise_if_stored(session, sha256)
 
     page_count = read_page_count(data)
 
@@ -85,6 +90,13 @@ async def add_rulebook(
     try:
         session.add(rulebook)
         await session.commit()
+    except IntegrityError:
+        # The same PDF uploaded twice at once: both passed the check above, and the other was
+        # saved first. The file is that rulebook's now, so it stays.
+        await session.rollback()
+        await _raise_if_stored(session, sha256)
+        await asyncio.to_thread(path.unlink, missing_ok=True)
+        raise
     except Exception:
         await asyncio.to_thread(path.unlink, missing_ok=True)
         raise

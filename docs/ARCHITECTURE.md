@@ -130,7 +130,7 @@ Games and rulebooks are separate operations: a game is created from its fields a
    1. rejects files over `max_upload_mb` (413)
    2. hashes the file; if the `sha256` matches a stored rulebook, it returns 422 with `duplicate_of: {rulebook_id, game_id, name}`
    3. opens it with PyMuPDF; an unreadable file is a 422. The page count is read here.
-   4. writes the file to `upload_dir` as `{sha256}.pdf`, then inserts the `Rulebook` (status `uploaded`; a filename over 255 characters is cut to fit, since it's only a display name) and commits; if the commit fails, it deletes the file. The file is written first because the opposite failure, a row pointing at a missing file, is worse; a leftover file is harmless, since the same PDF always gets the same name.
+   4. writes the file to `upload_dir` as `{sha256}.pdf`, then inserts the `Rulebook` (status `uploaded`; a filename over 255 characters is cut to fit, since it's only a display name) and commits; if the commit fails, it deletes the file, unless the same PDF was uploaded twice at once: then both passed step 2, the other was saved first and the unique `sha256` refused this one, so the file is the other rulebook's and stays, and this request gets step 2's 422. The file is written first because the opposite failure, a row pointing at a missing file, is worse; a leftover file is harmless, since the same PDF always gets the same name.
    5. queues the rulebook for the background ingestion worker (below)
 
    The file is only stored here. FastAPI's `UploadFile` spools the upload to a temporary file while it arrives; the route then reads it into memory to hash and check it, which is fine at `max_upload_mb` for a local app.

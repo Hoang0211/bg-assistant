@@ -1,8 +1,9 @@
 from pathlib import Path
 
 import pytest
-from sqlalchemy import func, select, update
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.config import get_settings
 from app.db.models import Game, Rulebook, RulebookStatus
@@ -105,6 +106,43 @@ async def test_add_rulebook_rejects_a_duplicate_even_for_another_game(
     assert len(list(tmp_path.iterdir())) == 1
 
 
+async def test_add_rulebook_rejects_the_second_of_two_uploads_at_once_and_keeps_the_file(
+    db_engine: AsyncEngine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Two requests on connections of their own that really commit, as two uploads would: the
+    # test's usual session shares one transaction, whose rollback would undo the winner too.
+    sessions = async_sessionmaker(db_engine, expire_on_commit=False)
+    data = make_pdf(2)
+    async with sessions() as setup:
+        game = await add_game(setup, "Race")
+    try:
+        async with sessions() as winner, sessions() as loser:
+            loser_commit = loser.commit
+
+            # Both have passed the duplicate check; the other upload is saved first.
+            async def winner_saves_first() -> None:
+                await add_rulebook(winner, game, "first.pdf", data, tmp_path)
+                await loser_commit()
+
+            monkeypatch.setattr(loser, "commit", winner_saves_first)
+
+            with pytest.raises(DuplicateRulebookError) as exc_info:
+                await add_rulebook(loser, game, "second.pdf", data, tmp_path)
+
+        async with sessions() as check:
+            saved = (await check.scalars(select(Rulebook).where(Rulebook.game_id == game.id))).all()
+        assert [rulebook.filename for rulebook in saved] == ["first.pdf"]
+        assert exc_info.value.extra == {
+            "duplicate_of": {"rulebook_id": saved[0].id, "game_id": game.id, "name": "Race"}
+        }
+        assert (tmp_path / saved[0].storage_path).read_bytes() == data
+    finally:
+        async with sessions() as cleanup:
+            await cleanup.execute(delete(Rulebook).where(Rulebook.game_id == game.id))
+            await cleanup.execute(delete(Game).where(Game.id == game.id))
+            await cleanup.commit()
+
+
 async def test_add_rulebook_rejects_an_unreadable_pdf_and_stores_nothing(
     db_session: AsyncSession, tmp_path: Path
 ) -> None:
@@ -128,6 +166,23 @@ async def test_add_rulebook_removes_the_file_when_the_commit_fails(
     monkeypatch.setattr(db_session, "commit", fail)
 
     with pytest.raises(RuntimeError):
+        await add_rulebook(db_session, game, "rules.pdf", make_pdf(1), tmp_path)
+
+    assert list(tmp_path.iterdir()) == []
+
+
+async def test_add_rulebook_removes_the_file_when_the_row_breaks_another_rule(
+    db_session: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    game = await add_game(db_session)
+
+    # As when the game is deleted while its rulebook is uploaded: no other copy of the PDF.
+    async def fail() -> None:
+        raise IntegrityError("INSERT INTO rulebooks", None, Exception("foreign key"))
+
+    monkeypatch.setattr(db_session, "commit", fail)
+
+    with pytest.raises(IntegrityError):
         await add_rulebook(db_session, game, "rules.pdf", make_pdf(1), tmp_path)
 
     assert list(tmp_path.iterdir()) == []
