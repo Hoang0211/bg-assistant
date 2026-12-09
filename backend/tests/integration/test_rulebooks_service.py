@@ -22,10 +22,10 @@ from app.services.rulebooks import (
     delete_rulebook,
     get_rulebook,
     list_rulebooks,
+    markdown_to_edit,
     queue_ingestion,
     update_markdown,
     update_rulebook,
-    whole_markdown,
 )
 from tests.helpers import make_pdf
 
@@ -326,16 +326,34 @@ async def add_parsed_rulebook(
 
 
 @pytest.mark.parametrize(
-    ("markdown", "whole"),
-    [(TWO_PAGES, TWO_PAGES), (FIRST_PAGE, None), (None, None)],
-    ids=["every page", "page 1 of 2", "none"],
+    ("markdown", "status", "to_edit"),
+    [
+        (TWO_PAGES, RulebookStatus.READY, TWO_PAGES),
+        (TWO_PAGES, RulebookStatus.FAILED, TWO_PAGES),
+        (FIRST_PAGE, RulebookStatus.FAILED, FIRST_PAGE + "\n<!-- page 2 -->\n"),
+        (None, RulebookStatus.FAILED, "<!-- page 1 -->\n\n<!-- page 2 -->\n"),
+        (FIRST_PAGE, RulebookStatus.PROCESSING, None),
+        (None, RulebookStatus.UPLOADED, None),
+    ],
+    ids=[
+        "ready",
+        "failed after its parse",
+        "failed on page 2",
+        "failed on page 1",
+        "parsing page 2",
+        "waiting for its parse",
+    ],
 )
-async def test_whole_markdown_returns_only_markdown_with_every_page(
-    db_session: AsyncSession, tmp_path: Path, markdown: str | None, whole: str | None
+async def test_markdown_to_edit_fills_in_the_pages_a_failed_parse_did_not_reach(
+    db_session: AsyncSession,
+    tmp_path: Path,
+    markdown: str | None,
+    status: RulebookStatus,
+    to_edit: str | None,
 ) -> None:
-    rulebook = await add_parsed_rulebook(db_session, tmp_path, markdown)
+    rulebook = await add_parsed_rulebook(db_session, tmp_path, markdown, status)
 
-    assert whole_markdown(rulebook) == whole
+    assert markdown_to_edit(rulebook) == to_edit
 
 
 async def test_update_markdown_replaces_it_and_marks_the_rulebook_to_be_ingested(
@@ -393,15 +411,15 @@ async def test_update_markdown_rejects_a_rulebook_queued_after_it_was_loaded(
 
 
 @pytest.mark.parametrize("stored", [None, FIRST_PAGE], ids=["none", "page 1 of 2"])
-async def test_update_markdown_rejects_a_rulebook_without_markdown_for_every_page(
+async def test_update_markdown_takes_the_pages_a_failed_parse_did_not_reach_typed_in(
     db_session: AsyncSession, tmp_path: Path, stored: str | None
 ) -> None:
     rulebook = await add_parsed_rulebook(db_session, tmp_path, stored, RulebookStatus.FAILED)
 
-    with pytest.raises(InvalidMarkdownError, match="no Markdown to edit until its parse finishes"):
-        await update_markdown(db_session, rulebook, TWO_PAGES)
+    await update_markdown(db_session, rulebook, TWO_PAGES)
 
-    assert rulebook.markdown == stored
+    await db_session.refresh(rulebook)
+    assert (rulebook.markdown, rulebook.status) == (TWO_PAGES, RulebookStatus.UPLOADED)
 
 
 @pytest.mark.parametrize(

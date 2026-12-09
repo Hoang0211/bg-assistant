@@ -162,8 +162,17 @@ const ROBBER_RULE =
   "When a 7 is rolled, nobody collects resources. Every player with more than 7 cards discards " +
   "half of them, then you move the robber to a new hex and steal a card from a player there.";
 
-/** Each ready rulebook's Markdown, by rulebook id; the others have none to show yet. */
+/**
+ * Each rulebook's Markdown as its GET returns it, by rulebook id; the ones waiting to be parsed
+ * have none to show yet.
+ */
 export const rulebookMarkdown: Record<number, string> = {
+  // Its parse failed on page 3: the pages read, then an empty line for each page left.
+  4: byPage([
+    "# Azul\n\n## Components\n\n- 100 tiles\n- 4 player boards",
+    "## Setup\n\nPlace the factory displays in a circle.",
+    ...Array.from({ length: 6 }, () => ""),
+  ]),
   1: byPage(
     Array.from({ length: 16 }, (_, index) => {
       const page = index + 1;

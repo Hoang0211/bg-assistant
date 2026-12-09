@@ -110,10 +110,11 @@ async def delete_rulebook(rulebook_id: int, session: SessionDep, upload_dir: Upl
 
 @router.get("/rulebooks/{rulebook_id}/markdown")
 async def get_rulebook_markdown(rulebook_id: int, session: SessionDep) -> RulebookMarkdown:
-    """Return the rulebook's Markdown, or null until every page is parsed."""
+    """Return the rulebook's Markdown, or null while a parse is still to come; a failed parse's
+    has an empty line for each page it didn't reach."""
     rulebook = await rulebooks_service.get_rulebook(session, rulebook_id)
 
-    return RulebookMarkdown(markdown=rulebooks_service.whole_markdown(rulebook))
+    return RulebookMarkdown(markdown=rulebooks_service.markdown_to_edit(rulebook))
 
 
 @router.put("/rulebooks/{rulebook_id}/markdown")

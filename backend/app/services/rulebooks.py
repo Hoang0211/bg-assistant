@@ -10,7 +10,7 @@ from app.config import get_settings
 from app.db.limits import fits_integer
 from app.db.models import Game, Rulebook, RulebookStatus
 from app.errors import NotFoundError, RuleViolationError, TooLargeError
-from app.ingestion.markdown_elements import has_every_page
+from app.ingestion.markdown_elements import has_every_page, with_every_page
 from app.ingestion.pdf_info import read_page_count
 from app.schemas.rulebooks import RulebookUpdate
 from app.storage import remove_files, write_file
@@ -37,8 +37,7 @@ class RulebookQueuedError(RuleViolationError):
 
 
 class InvalidMarkdownError(RuleViolationError):
-    """Raised when Markdown can't be saved as a rulebook's: it lacks a page line, or the rulebook
-    has no whole Markdown to edit yet."""
+    """Raised when Markdown can't be saved as a rulebook's: it lacks a page line."""
 
 
 async def _raise_if_stored(session: AsyncSession, sha256: str) -> None:
@@ -153,10 +152,18 @@ async def delete_rulebook(session: AsyncSession, rulebook: Rulebook, upload_dir:
     await remove_files(upload_dir, [storage_path])
 
 
-def whole_markdown(rulebook: Rulebook) -> str | None:
-    """The rulebook's Markdown if it has every page; a parse stopped partway leaves none to show."""
+def markdown_to_edit(rulebook: Rulebook) -> str | None:
+    """The rulebook's Markdown to read and correct, or None while a parse is still to come.
+
+    A failed rulebook whose parse never finished, such as one with a page the model can't read,
+    gets the pages it has and an empty line for each page left, so the rest can be typed in.
+    """
     markdown = rulebook.markdown
-    return markdown if markdown and has_every_page(markdown, rulebook.page_count) else None
+    if markdown and has_every_page(markdown, rulebook.page_count):
+        return markdown
+    if rulebook.status == RulebookStatus.FAILED:
+        return with_every_page(markdown, rulebook.page_count)
+    return None
 
 
 async def _queue(
@@ -186,10 +193,9 @@ async def update_markdown(session: AsyncSession, rulebook: Rulebook, markdown: s
     """Replace a rulebook's Markdown and mark it to be ingested from it, with no model call.
 
     The caller queues it. The new Markdown must keep every page line, 1 to the page count in
-    order, because the chunks' page citations come from them.
+    order, because the chunks' page citations come from them. A parse left unfinished can be
+    finished this way: pages typed in under their lines are kept, and the rest stay empty.
     """
-    if whole_markdown(rulebook) is None:
-        raise InvalidMarkdownError("the rulebook has no Markdown to edit until its parse finishes")
     if not has_every_page(markdown, rulebook.page_count):
         raise InvalidMarkdownError(
             "the Markdown must keep one line for each page, from <!-- page 1 --> to "

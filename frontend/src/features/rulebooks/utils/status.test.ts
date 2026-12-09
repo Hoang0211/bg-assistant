@@ -47,8 +47,7 @@ describe("pollWhileIngesting", () => {
 describe("emptyPagesWarning", () => {
   it.each([
     [[8], "No text was kept on page 8."],
-    [[3, 8], "No text was kept on pages 3 and 8."],
-    [[1, 3, 8], "No text was kept on pages 1, 3 and 8."],
+    [[1, 3, 4, 5], "No text was kept on pages 1 and 3 to 5."],
   ])("names the pages %j", (emptyPages, expected) => {
     const ready = rulebook({
       status: "ready",

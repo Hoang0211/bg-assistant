@@ -49,7 +49,8 @@ class RulebookUpdate(BaseModel):
 class RulebookMarkdown(BaseModel):
     """A rulebook's Markdown, with a `<!-- page N -->` line before each page.
 
-    Null until every page is parsed: a parse stopped partway leaves only a copy to resume from.
+    Null while a parse is still to come. A failed rulebook whose parse never finished has the
+    pages it has, and an empty line for each page left, to type in.
     """
 
     markdown: str | None

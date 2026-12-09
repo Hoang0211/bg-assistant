@@ -12,7 +12,8 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { replaceInRulebookLists, rulebookMarkdownQuery } from "@/features/rulebooks/api/queries";
-import { firstWrongPage } from "@/features/rulebooks/utils/markdown";
+import { blankPages, firstWrongPage } from "@/features/rulebooks/utils/markdown";
+import { pagesText } from "@/features/rulebooks/utils/pages";
 import { isIngesting } from "@/features/rulebooks/utils/status";
 import { showSaveErrors } from "@/lib/forms";
 
@@ -72,9 +73,17 @@ function MarkdownForm({ rulebook, markdown }: { rulebook: RulebookRead; markdown
     onError: (error) => showSaveErrors(form, error),
   });
 
+  // A failed parse's pages it never reached, or couldn't read, come with empty lines.
+  const blank = rulebook.status === "failed" ? blankPages(markdown) : [];
+
   const { errors, isDirty } = form.formState;
   const message = errors.markdown?.message ?? errors.root?.save?.message;
-  const describedBy = [`${id}-help`, ingesting && `${id}-ingesting`, message && `${id}-error`]
+  const describedBy = [
+    `${id}-help`,
+    blank.length > 0 && `${id}-blank`,
+    ingesting && `${id}-ingesting`,
+    message && `${id}-error`,
+  ]
     .filter(Boolean)
     .join(" ");
 
@@ -90,6 +99,12 @@ function MarkdownForm({ rulebook, markdown }: { rulebook: RulebookRead; markdown
         where a page starts, and chats cite pages from them, so keep each one as it is, alone on its
         line.
       </p>
+      {blank.length > 0 && (
+        <p id={`${id}-blank`} className="text-sm">
+          No text yet on {pagesText(blank)}. Type it in from the PDF and save, or use Retry to read
+          them. Parse again reads every page from the start.
+        </p>
+      )}
       {ingesting && (
         <p id={`${id}-ingesting`} className="text-sm">
           Editing is off until the rulebook is ingested.
@@ -134,8 +149,8 @@ function MarkdownForm({ rulebook, markdown }: { rulebook: RulebookRead; markdown
 
 /**
  * A rulebook's text, the Markdown its chunks are built from, to read and correct. There's none
- * until every page is parsed. Once an ingest finishes, the text is fetched again, since a parse
- * writes it anew.
+ * until every page is parsed, but for a failed parse's: its pages left can be typed in. Once an
+ * ingest finishes, the text is fetched again, since a parse writes it anew.
  */
 export function RulebookText({ rulebook }: { rulebook: RulebookRead }) {
   const queryClient = useQueryClient();

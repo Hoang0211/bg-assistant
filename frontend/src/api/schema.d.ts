@@ -173,7 +173,8 @@ export interface paths {
         };
         /**
          * Get Rulebook Markdown
-         * @description Return the rulebook's Markdown, or null until every page is parsed.
+         * @description Return the rulebook's Markdown, or null while a parse is still to come; a failed parse's
+         *     has an empty line for each page it didn't reach.
          */
         get: operations["get_rulebook_markdown_api_rulebooks__rulebook_id__markdown_get"];
         /**
@@ -751,7 +752,8 @@ export interface components {
          * RulebookMarkdown
          * @description A rulebook's Markdown, with a `<!-- page N -->` line before each page.
          *
-         *     Null until every page is parsed: a parse stopped partway leaves only a copy to resume from.
+         *     Null while a parse is still to come. A failed rulebook whose parse never finished has the
+         *     pages it has, and an empty line for each page left, to type in.
          */
         RulebookMarkdown: {
             /** Markdown */

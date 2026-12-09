@@ -8,6 +8,7 @@ from app.ingestion.markdown_elements import (
     markdown_to_elements,
     pages_from_start,
     split_pages,
+    with_every_page,
 )
 
 
@@ -303,3 +304,29 @@ def test_has_every_page_needs_exactly_the_rulebooks_pages() -> None:
     assert has_every_page(two_pages, 2)
     assert not has_every_page(two_pages, 3)
     assert not has_every_page(two_pages, 1)
+
+
+SETUP = "<!-- page 1 -->\n\n# Setup\n"
+EMPTY_THREE_PAGES = "<!-- page 1 -->\n\n<!-- page 2 -->\n\n<!-- page 3 -->\n"
+
+
+@pytest.mark.parametrize(
+    ("stored", "whole"),
+    [
+        (None, EMPTY_THREE_PAGES),
+        (SETUP, SETUP + "\n<!-- page 2 -->\n\n<!-- page 3 -->\n"),
+        (
+            SETUP + "\n<!-- page 2 -->\n\n<!-- page 3 -->\n\nScoring.\n",
+            SETUP + "\n<!-- page 2 -->\n\n<!-- page 3 -->\n\nScoring.\n",
+        ),
+        ("<!-- page 2 -->\n\n# Scoring\n", EMPTY_THREE_PAGES),
+        (SETUP + "\n<!-- page 2 -->\n\n<!-- page 3 -->\n\n<!-- page 4 -->\n", EMPTY_THREE_PAGES),
+    ],
+    ids=["none", "page 1 of 3", "every page", "pages out of order", "more pages than the PDF"],
+)
+def test_with_every_page_adds_an_empty_line_for_each_page_the_parse_did_not_reach(
+    stored: str | None, whole: str
+) -> None:
+    # The pages the parser would resume after, then a line for each page it hasn't written.
+    assert with_every_page(stored, 3) == whole
+    assert has_every_page(whole, 3)

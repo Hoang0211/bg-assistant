@@ -1,4 +1,5 @@
 import type { RulebookRead } from "@/api/types";
+import { pagesText } from "@/features/rulebooks/utils/pages";
 
 /** Whether a rulebook is waiting to be ingested or being ingested, so its status will change. */
 export function isIngesting(rulebook: RulebookRead): boolean {
@@ -22,11 +23,5 @@ export function pollWhileIngesting(query: { state: { data?: RulebookRead[] } }):
  */
 export function emptyPagesWarning(rulebook: RulebookRead): string | null {
   const pages = rulebook.parse_report?.empty_pages ?? [];
-  if (pages.length === 0) {
-    return null;
-  }
-  if (pages.length === 1) {
-    return `No text was kept on page ${pages[0]}.`;
-  }
-  return `No text was kept on pages ${pages.slice(0, -1).join(", ")} and ${pages.at(-1)}.`;
+  return pages.length === 0 ? null : `No text was kept on ${pagesText(pages)}.`;
 }

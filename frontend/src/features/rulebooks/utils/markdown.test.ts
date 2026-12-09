@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { firstWrongPage } from "@/features/rulebooks/utils/markdown";
+import { blankPages, firstWrongPage } from "@/features/rulebooks/utils/markdown";
 
 /** Markdown with a line for each of `pages`, in that order, and some text under each. */
 function markdown(...pages: number[]) {
@@ -37,5 +37,21 @@ describe("firstWrongPage", () => {
     ["a line changed", "<!-- page 1 -->\n<!-- page two -->\n<!-- page 3 -->", 2],
   ])("finds %s", (_, text, page) => {
     expect(firstWrongPage(text, 3)).toBe(page);
+  });
+});
+
+describe("blankPages", () => {
+  it.each([
+    ["no page without text", markdown(1, 2, 3), []],
+    ["a page with nothing under its line", "<!-- page 1 -->\n\nSetup\n\n<!-- page 2 -->\n", [2]],
+    [
+      "the pages a parse never reached",
+      "<!-- page 1 -->\n\nSetup\n\n<!-- page 2 -->\n\n<!-- page 3 -->\n\n<!-- page 4 -->\n",
+      [2, 3, 4],
+    ],
+    ["a page with only whitespace", "<!-- page 1 -->\n \t\r\n<!-- page 2 -->\nSetup", [1]],
+    ["a page with text on its last line", "<!-- page 1 -->\n<!-- page 2 -->\nSetup", [1]],
+  ])("finds %s", (_, text, pages) => {
+    expect(blankPages(text)).toEqual(pages);
   });
 });
