@@ -77,7 +77,8 @@ class Settings(BaseSettings):
     game_match_threshold: float = 0.5
     game_candidates: int = 5
 
-    # "openai", or "fake" for scripted replies with no API key (tests always use it).
+    # "openai", or "fake" for scripted replies with no API key (tests always use it; the app's
+    # fake writes the same page for each page parsed, which is all the e2e tests need).
     llm_provider: Literal["openai", "fake"] = "openai"
     openai_api_key: SecretStr = SecretStr("")  # set in .env only
 

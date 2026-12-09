@@ -5,6 +5,9 @@ type Schemas = components["schemas"];
 /** Body of `GET /api/health`, for both the 200 and the 503 response. */
 export type HealthResponse = Schemas["HealthResponse"];
 
+/** One entry of FastAPI's 422 list for a request that fails validation: where, and what's wrong. */
+export type ValidationError = Schemas["ValidationError"];
+
 export type GameRead = Schemas["GameRead"];
 export type GameCreate = Schemas["GameCreate"];
 export type GameUpdate = Schemas["GameUpdate"];

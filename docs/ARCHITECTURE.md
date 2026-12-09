@@ -84,10 +84,19 @@ bg-assistant/
 ├─ frontend/
 │  ├─ src/                all frontend code (the @/ import alias points here)
 │  │  ├─ app/             routes: / (a new chat), games/, games/[id]/, games/[id]/edit/, games/new/,
-│  │  │                   rulebooks/, chat/[conversationId]/ (/chat redirects to /)
-│  │  ├─ components/      site-header.tsx (the app's navigation); ui/: shadcn components
-│  │  ├─ features/        health/, games/, rulebooks/, chat/ (stories and tests next to each component)
-│  │  ├─ api/             generated types (schema.d.ts) and fetch clients
+│  │  │                   rulebooks/, rulebooks/[id]/, chat/[conversationId]/ (/chat redirects to /)
+│  │  ├─ components/      shared by every feature: site-header.tsx (the app's navigation),
+│  │  │                   error-alert.tsx (a failed load or render), not-in-library.tsx (an id
+│  │  │                   with no game or rulebook); ui/: shadcn components
+│  │  ├─ features/        health/, games/, rulebooks/, chat/, each split as it needs into views/
+│  │  │                   (what a route renders), components/ (what views are built from),
+│  │  │                   hooks/ (state its components share, like uploads in progress), api/
+│  │  │                   (query keys and fetches) and utils/ (helpers); stories and tests sit
+│  │  │                   next to the file they cover
+│  │  ├─ api/             generated types (schema.d.ts), fetch clients and errors.ts (messages for
+│  │  │                   failed requests, and FastAPI's 422s split for a form)
+│  │  ├─ lib/             the query client, the fonts, form helpers, reading ids and pages from
+│  │  │                   URLs, and small hooks shared by every feature
 │  │  └─ mocks/           MSW handlers per resource with named variants, one fixture library and a
 │  │                      sample PDF; shared by Storybook and Vitest
 │  ├─ e2e/                Playwright tests
@@ -95,6 +104,7 @@ bg-assistant/
 │  └─ package.json, next.config.ts, playwright.config.ts, vitest.config.mts, Dockerfile
 ├─ docs/                  ARCHITECTURE.md, diagrams and screenshots
 ├─ docker-compose.yml     db (pgvector), backend, frontend
+├─ docker-compose.e2e.yml its override for the e2e tests' stack
 ├─ justfile               every development command
 ├─ .pre-commit-config.yaml
 └─ .github/workflows/     ci.yml
@@ -161,7 +171,7 @@ Games and rulebooks are separate operations: a game is created from its fields a
 - `GET /api/rulebooks/{id}/markdown` returns the rulebook's Markdown, or null until every page is parsed. `PUT` replaces it and queues the rulebook, so its chunks are rebuilt from the edit with no model call. It's refused (422) while the rulebook is queued or being ingested, before it has a whole copy, and when the edit doesn't keep each page's `<!-- page N -->` line, alone on its line, 1 to `page_count` in order, since the chunks' page citations come from them.
 - `POST /api/rulebooks/{id}/ingest` queues a rulebook again (202), reusing its Markdown or finishing it from the first missing page. With `{"reparse": true}` the Markdown is dropped first, so the model reads every page again (and is paid). It's dropped at once rather than flagged on the queued job, so a restart before the job runs can't fall back to the old copy. Refused (422) while the rulebook is queued or being ingested; the check and the status change are one statement, so two requests at once can't both pass.
 
-**Frontend:** each game's page has a Rulebooks section (open in the viewer, rename, delete, add); the `/rulebooks` page lists every rulebook in the library with the same actions plus moving to another game.
+**Frontend:** each game's page has a Rulebooks section (open in the viewer, rename, delete, add); the `/rulebooks` page lists every rulebook in the library with the same actions plus moving to another game. Each rulebook's page, `/rulebooks/{id}`, has the same rename, move and delete (a delete goes to `/rulebooks`), shows its status with Retry (failed only: finishes from the first missing page) and Parse again (every page, after a confirmation that it costs credit), and its PDF at the page in `?page=N`, which is where a citation opens it. A page turn replaces `?page=` through the History API, which Next.js's router follows, so it asks the server for nothing, and the last page stays on screen until the next is drawn. A Text tab beside the PDF shows the rulebook's Markdown to correct, once every page is parsed: an edit is checked before it's sent, as the backend checks it (each `<!-- page N -->` line alone on its line, 1 to the page count in order), and saving queues the rulebook to be chunked from it. Editing is off while the rulebook is ingested, and the text is fetched again when an ingest finishes, since a parse writes it anew; both tabs stay mounted, so switching keeps an unsaved edit. Its details come from `GET /api/rulebooks`, picked by id: that list already polls while anything is being ingested and is shared with the `/rulebooks` page, so the API needs no single-rulebook GET.
 
 **Ingestion and reindexing**
 - Ingestion runs once per rulebook; chat only embeds the question. Each model loads once per backend process. The embedding model, and the libraries it needs, load on the first ingestion job rather than at startup, so `--reload` in `just dev` doesn't wait about 10 s for them. Milestone 6 decides whether chat shares that instance or loads it at startup, so the first question doesn't wait.
@@ -263,11 +273,12 @@ Tests are written with each feature, not at the end. A milestone is done only wh
 - A Storybook story for every component state; story tests run interaction and a11y checks (violations fail the test), sharing MSW handlers with the unit tests.
 
 **End-to-end**
-- Playwright against the app with the fake LLM, so it's deterministic and needs no API key: adding a game with several PDFs (one of them a duplicate), editing and deleting it, renaming, moving and deleting a rulebook, a chat that asks for clarification and then cites a page, a recommendation request, and an out-of-scope question answered from the web.
+- Playwright against the app with the fake LLM, so it's deterministic and needs no API key: adding a game with several PDFs (one of them already another game's), editing and deleting it, renaming, moving and deleting a rulebook, a rulebook's page (its PDF at a page, and an edit to its text), and, from milestone 9, a chat that asks for clarification and then cites a page, a recommendation request, and an out-of-scope question answered from the web.
+- The tests run on a stack of their own (`just e2e`: `docker-compose.e2e.yml` over the main file), started afresh: its own compose project, the database and uploads in memory, so each run starts empty and the dev library is never touched; `LLM_PROVIDER=fake`, whose provider writes the same short page for each page a parse asks for; and the embedding model mounted read-only from the host's Hugging Face cache, with the hub offline, so a missing model fails at once instead of being downloaded. Each test adds its own games through the API, with names and PDFs no other test has, so the tests can share the stack.
 
 ## Development and delivery
 
-- **Two ways to run:** day-to-day development runs the backend and frontend on the host with hot reload (`just dev`), with only Postgres in Docker. `just up` runs all three as containers, which is what CI's e2e job uses.
+- **Two ways to run:** day-to-day development runs the backend and frontend on the host with hot reload (`just dev`), with only Postgres in Docker. `just up` runs all three as containers; the e2e tests run the same images on a stack of their own (see Testing).
 - **Images:**
   - The backend image installs locked dependencies in a cached layer, then copies the code; at start it runs `alembic upgrade head`, then `exec uvicorn`.
   - The frontend image is a two-stage build of Next.js's standalone output. `NEXT_PUBLIC_API_URL` is a build argument, because it's inlined into the browser bundle at build time. The Next.js server reaches the backend at `API_URL`, a runtime variable set to `http://backend:8000` in compose, because inside the frontend container `localhost` is the container itself.
@@ -278,9 +289,9 @@ Tests are written with each feature, not at the end. A milestone is done only wh
   1. **backend:** `uv sync --locked`, Ruff, mypy, pytest with coverage (the integration tests start their own pgvector container with testcontainers and run the migrations in it)
   2. **frontend:** `npm ci`, ESLint, Prettier, tsc, Vitest (unit and story tests), the Next.js build and the Storybook build
   3. **contract:** regenerate the OpenAPI schema and TypeScript types and fail if they differ from the committed ones
-  4. **e2e:** start the app in containers, run Playwright, and on failure print container logs and upload traces
+  4. **e2e:** `just e2e`, which starts the tests' own stack in containers and runs Playwright; on failure, print container logs and upload traces
 
-  From milestone 4, the backend job restores a cache of the Hugging Face embedding model.
+  The backend and e2e jobs restore a cache of the Hugging Face embedding model, keyed on the lock file and the config, and download it on a miss.
 
 ## Milestones
 

@@ -3,7 +3,12 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { API_URL, REQUEST_TIMEOUT_MS } from "@/api/client";
-import { FAILING_POLL_MS, HEALTHY_POLL_MS, HealthBanner } from "@/features/health/health-banner";
+import { healthQuery } from "@/features/health/api/queries";
+import {
+  FAILING_POLL_MS,
+  HEALTHY_POLL_MS,
+  HealthBanner,
+} from "@/features/health/components/health-banner";
 import { createQueryClient, createTestQueryClient } from "@/lib/query-client";
 import { healthHandlers } from "@/mocks/health";
 import { server } from "@/mocks/server";
@@ -18,7 +23,9 @@ async function renderChecked() {
       <HealthBanner />
     </QueryClientProvider>,
   );
-  await waitFor(() => expect(client.getQueryState(["health"])?.fetchStatus).toBe("idle"));
+  await waitFor(() =>
+    expect(client.getQueryState(healthQuery().queryKey)?.fetchStatus).toBe("idle"),
+  );
 }
 
 afterEach(() => {
@@ -54,6 +61,8 @@ describe("HealthBanner", () => {
     );
   });
 
+  // Which answers count as down is healthQuery's to decide (see its tests); the banner shows the
+  // same message for a request that got no answer and for one the backend failed.
   it.each([
     ["can't be reached", healthHandlers.unreachable],
     [
@@ -61,25 +70,6 @@ describe("HealthBanner", () => {
       http.get(
         `${API_URL}/api/health`,
         () => new HttpResponse("Internal Server Error", { status: 500 }),
-      ),
-    ],
-    [
-      "is behind a proxy answering 503 in plain text",
-      http.get(
-        `${API_URL}/api/health`,
-        () => new HttpResponse("Service Unavailable", { status: 503 }),
-      ),
-    ],
-    [
-      "answers 503 without its health body",
-      http.get(`${API_URL}/api/health`, () =>
-        HttpResponse.json({ detail: "Service Unavailable" }, { status: 503 }),
-      ),
-    ],
-    [
-      "is behind a proxy answering 503 in JSON with a status of its own",
-      http.get(`${API_URL}/api/health`, () =>
-        HttpResponse.json({ status: 503, error: "Service Unavailable" }, { status: 503 }),
       ),
     ],
   ])("names the backend's URL when it %s", async (_case, handler) => {

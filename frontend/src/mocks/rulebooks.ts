@@ -5,9 +5,17 @@ import type {
   RulebookRead,
   RulebookUpdate,
 } from "@/api/types";
+import { firstWrongPage } from "@/features/rulebooks/utils/markdown";
 import { games, rulebookMarkdown, rulebooks } from "@/mocks/fixtures";
 import { samplePdf } from "@/mocks/pdf";
-import { noContent, notFound, ruleViolation, staysLoading, url } from "@/mocks/responses";
+import {
+  invalidBody,
+  noContent,
+  notFound,
+  ruleViolation,
+  staysLoading,
+  url,
+} from "@/mocks/responses";
 
 const gameRulebooks = url("/games/:gameId/rulebooks");
 const all = url("/rulebooks");
@@ -32,22 +40,6 @@ function missingPage(pageCount: number) {
     "the Markdown must keep one line for each page, from <!-- page 1 --> to " +
       `<!-- page ${pageCount} -->, in order`,
   );
-}
-
-// The line breaks Python's `str.splitlines()` splits at, as the backend reads the Markdown.
-const LINE_BREAK = /\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/;
-
-/**
- * Whether each page's `<!-- page N -->` line is there, alone on its line but for trailing
- * whitespace, 1 to the page count in order: the backend's check.
- */
-function hasEveryPage(text: string, pageCount: number) {
-  const pages = text
-    .split(LINE_BREAK)
-    .map((line) => /^<!-- page (\d+) -->$/.exec(line.trimEnd()))
-    .filter((match) => match !== null)
-    .map((match) => Number(match[1]));
-  return pages.length === pageCount && pages.every((page, index) => page === index + 1);
 }
 
 /**
@@ -82,6 +74,7 @@ export const rulebookHandlers = {
     }),
     empty: http.get(gameRulebooks, () => HttpResponse.json<RulebookRead[]>([])),
     loading: http.get(gameRulebooks, staysLoading()),
+    unreachable: http.get(gameRulebooks, () => HttpResponse.error()),
   },
   add: {
     /** Saves nothing: answers with a new rulebook named after the sent file, waiting to be parsed. */
@@ -115,11 +108,13 @@ export const rulebookHandlers = {
     ),
     unreadable: http.post(gameRulebooks, () => ruleViolation("the file is not a readable PDF")),
     loading: http.post(gameRulebooks, staysLoading()),
+    unreachable: http.post(gameRulebooks, () => HttpResponse.error()),
   },
   listAll: {
     ok: http.get(all, () => HttpResponse.json<RulebookRead[]>(rulebooks)),
     empty: http.get(all, () => HttpResponse.json<RulebookRead[]>([])),
     loading: http.get(all, staysLoading()),
+    unreachable: http.get(all, () => HttpResponse.error()),
   },
   file: {
     /** A PDF with the rulebook's page count, so a citation's page exists. */
@@ -155,10 +150,17 @@ export const rulebookHandlers = {
     }),
     notFound: http.patch(one, ({ params }) => rulebookNotFound(params.rulebookId)),
     ruleViolation: http.patch(one, () => ruleViolation("game 99 does not exist")),
+    invalid: http.patch(one, () =>
+      invalidBody("filename", "String should have at most 255 characters", "string_too_long"),
+    ),
+    loading: http.patch(one, staysLoading()),
+    unreachable: http.patch(one, () => HttpResponse.error()),
   },
   delete: {
     ok: http.delete(one, noContent),
     notFound: http.delete(one, ({ params }) => rulebookNotFound(params.rulebookId)),
+    loading: http.delete(one, staysLoading()),
+    unreachable: http.delete(one, () => HttpResponse.error()),
   },
   markdown: {
     /** A ready rulebook's Markdown, and null for one whose pages aren't all parsed yet. */
@@ -173,6 +175,7 @@ export const rulebookHandlers = {
     }),
     notFound: http.get(markdown, ({ params }) => rulebookNotFound(params.rulebookId)),
     loading: http.get(markdown, staysLoading()),
+    unreachable: http.get(markdown, () => HttpResponse.error()),
   },
   updateMarkdown: {
     /**
@@ -189,7 +192,7 @@ export const rulebookHandlers = {
         if (rulebookMarkdown[rulebook.id] === undefined) {
           return ruleViolation(NOT_PARSED);
         }
-        if (!hasEveryPage((await request.json()).markdown, rulebook.page_count)) {
+        if (firstWrongPage((await request.json()).markdown, rulebook.page_count) !== null) {
           return missingPage(rulebook.page_count);
         }
         return queueAgain(rulebook.id);
@@ -200,10 +203,14 @@ export const rulebookHandlers = {
       missingPage(findRulebook(params.rulebookId)?.page_count ?? 1),
     ),
     queued: http.put(markdown, () => ruleViolation(QUEUED)),
+    loading: http.put(markdown, staysLoading()),
+    unreachable: http.put(markdown, () => HttpResponse.error()),
   },
   ingest: {
     /** Saves nothing: answers with the rulebook queued, as Retry and Parse again both do. */
     ok: http.post(ingest, ({ params }) => queueAgain(params.rulebookId, 202)),
     queued: http.post(ingest, () => ruleViolation(QUEUED)),
+    loading: http.post(ingest, staysLoading()),
+    unreachable: http.post(ingest, () => HttpResponse.error()),
   },
 };

@@ -1,12 +1,13 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, waitFor } from "storybook/test";
-import { HealthBanner } from "@/features/health/health-banner";
+import { healthQuery } from "@/features/health/api/queries";
+import { HealthBanner } from "@/features/health/components/health-banner";
 import { healthHandlers } from "@/mocks/health";
 
 const BANNER = { name: "Connection problem" };
 
 const meta = {
-  title: "Features/HealthBanner",
+  title: "Health/Components/HealthBanner",
   component: HealthBanner,
   parameters: { layout: "fullscreen" },
 } satisfies Meta<typeof HealthBanner>;
@@ -42,7 +43,7 @@ export const AllUp: Story = {
   async play({ canvas, loaded }) {
     // Look only once the check has answered: before that, an empty screen proves nothing.
     await waitFor(() =>
-      expect(loaded.queryClient.getQueryState(["health"])?.status).toBe("success"),
+      expect(loaded.queryClient.getQueryState(healthQuery().queryKey)?.status).toBe("success"),
     );
     await expect(canvas.queryByRole("alert", BANNER)).not.toBeInTheDocument();
   },

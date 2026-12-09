@@ -38,9 +38,16 @@ const NEW_GAME: Omit<GameRead, "name"> = {
 /** Mock answers for `/api/games`, by endpoint; `ok` answers from the fixtures. */
 export const gameHandlers = {
   list: {
-    ok: http.get(list, () => HttpResponse.json<GameRead[]>(games)),
+    /** The fixture games, or those whose name contains `q` in any case, as the backend filters. */
+    ok: http.get(list, ({ request }) => {
+      const q = new URL(request.url).searchParams.get("q")?.toLowerCase() ?? "";
+      return HttpResponse.json<GameRead[]>(
+        games.filter((game) => game.name.toLowerCase().includes(q)),
+      );
+    }),
     empty: http.get(list, () => HttpResponse.json<GameRead[]>([])),
     loading: http.get(list, staysLoading()),
+    unreachable: http.get(list, () => HttpResponse.error()),
   },
   create: {
     /** Saves nothing: answers with the sent game as if it were stored. */
@@ -62,6 +69,7 @@ export const gameHandlers = {
     }),
     notFound: http.get(one, ({ params }) => gameNotFound(params.gameId)),
     loading: http.get(one, staysLoading()),
+    unreachable: http.get(one, () => HttpResponse.error()),
   },
   update: {
     /** Saves nothing: answers with the fixture game with the sent fields changed. */
@@ -82,5 +90,7 @@ export const gameHandlers = {
   delete: {
     ok: http.delete(one, noContent),
     notFound: http.delete(one, ({ params }) => gameNotFound(params.gameId)),
+    loading: http.delete(one, staysLoading()),
+    unreachable: http.delete(one, () => HttpResponse.error()),
   },
 };

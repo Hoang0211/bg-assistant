@@ -73,6 +73,12 @@ describe("games", () => {
     ]);
   });
 
+  it("list only the games whose name contains the search, in any case, as the backend does", async () => {
+    const listed = await unwrap(api.GET("/api/games", { params: { query: { q: "CAT" } } }));
+
+    expect(listed.map((game) => game.name)).toEqual(["Catan", "Catan: Seafarers"]);
+  });
+
   it("answer a game from the fixtures, and 404 for any other", async () => {
     const game = (id: number) =>
       unwrap(api.GET("/api/games/{game_id}", { params: { path: { game_id: id } } }));

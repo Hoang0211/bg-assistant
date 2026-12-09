@@ -61,7 +61,9 @@
   --muted-foreground: oklch(0.556 0 0);
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
+  /* Tailwind's red-700, darker than shadcn's red-600: destructive buttons and badges put this as
+     text on a 10% tint of itself, where red-600 reaches only 4:1, under WCAG's 4.5:1. */
+  --destructive: oklch(0.505 0.213 27.518);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
   --ring: oklch(0.708 0 0);
@@ -126,5 +128,10 @@
   }
   html {
     @apply font-sans;
+  }
+  /* Tailwind v4 gives buttons the browser's default cursor; a pointer shows they can be pressed. */
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
   }
 }

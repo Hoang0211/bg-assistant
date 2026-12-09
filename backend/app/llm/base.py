@@ -136,11 +136,14 @@ class LLMProvider(Protocol):
 
 
 def create_llm_provider(settings: Settings) -> LLMProvider:
-    """The provider the settings choose: OpenAI, or the fake one, which tests always get."""
-    if settings.llm_provider == "fake":
-        from app.llm.fake import FakeLLMProvider
+    """The provider the settings choose: OpenAI, or the fake one, which tests always get.
 
-        return FakeLLMProvider([])
+    The fake one writes the same page for each page a parse asks for, and has nothing else to say.
+    """
+    if settings.llm_provider == "fake":
+        from app.llm.fake import FAKE_PAGE, FakeLLMProvider
+
+        return FakeLLMProvider([], fallback_text=FAKE_PAGE)
 
     api_key = settings.openai_api_key.get_secret_value()
     if not api_key:

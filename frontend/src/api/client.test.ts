@@ -1,6 +1,6 @@
 import { delay, http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, API_URL, ApiError, REQUEST_TIMEOUT_MS, unwrap } from "@/api/client";
+import { api, API_URL, ApiError, NetworkError, REQUEST_TIMEOUT_MS, unwrap } from "@/api/client";
 import { server } from "@/mocks/server";
 
 const gameUrl = `${API_URL}/api/games/:gameId`;
@@ -71,6 +71,15 @@ describe("unwrap", () => {
 });
 
 describe("api", () => {
+  it("throws a NetworkError, keeping fetch's error, when the backend can't be reached", async () => {
+    server.use(http.get(gameUrl, () => HttpResponse.error()));
+
+    const error = await getGame().catch((thrown: unknown) => thrown);
+
+    expect(error).toBeInstanceOf(NetworkError);
+    expect((error as NetworkError).cause).toBeInstanceOf(TypeError);
+  });
+
   it("gives up when the backend doesn't start answering in time", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     server.use(

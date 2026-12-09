@@ -6,7 +6,7 @@ from pydantic import SecretStr
 from app.config import Settings, get_settings
 from app.ingestion.elements import Element, ElementKind
 from app.ingestion.parsers import LlmParser
-from app.llm.fake import FakeLLMProvider
+from app.llm.fake import FAKE_PAGE, FakeLLMProvider
 from tests.helpers import SavedMarkdown, make_pdf
 
 MARKDOWN = "<!-- page 1 -->\n\n# Setup\n\nRoll the dice.\n"
@@ -96,6 +96,27 @@ async def test_llm_parser_needs_an_api_key_only_to_call_the_model(
 
     with pytest.raises(RuntimeError, match="OPENAI_API_KEY"):
         await LlmParser(NO_KEY).parse(path, 2, stored, SavedMarkdown())
+
+
+async def test_llm_parser_with_the_fake_provider_writes_its_page_for_every_page(
+    tmp_path: Path,
+) -> None:
+    # As the end-to-end tests run the app: no API key, and every upload is ingested.
+    path = tmp_path / "rules.pdf"
+    path.write_bytes(make_pdf(2))
+    saved = SavedMarkdown()
+
+    elements = await LlmParser(Settings(llm_provider="fake")).parse(path, 2, None, saved)
+
+    assert elements == [
+        Element(ElementKind.HEADING, "Rules", 1),
+        Element(ElementKind.PARAGRAPH, "The fake model's text for this page.", 1),
+        Element(ElementKind.HEADING, "Rules", 2),
+        Element(ElementKind.PARAGRAPH, "The fake model's text for this page.", 2),
+    ]
+    assert saved.copies[-1] == (
+        f"<!-- page 1 -->\n\n{FAKE_PAGE}\n\n<!-- page 2 -->\n\n{FAKE_PAGE}\n"
+    )
 
 
 async def test_llm_parser_aclose_closes_its_provider() -> None:

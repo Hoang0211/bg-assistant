@@ -7,6 +7,9 @@ repos:
       - id: check-added-large-files
         exclude: ^(backend/uv\.lock|frontend/package-lock\.json)$
       - id: check-yaml
+        # Syntax only: Compose's own tags (`!reset`, `!override` in docker-compose.e2e.yml) have no
+        # constructor in the hook's safe loader.
+        args: [--unsafe]
 
   # Local hooks run the exact tool versions the project already locks.
   - repo: local
