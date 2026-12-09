@@ -10,6 +10,7 @@ import { API_URL } from "@/api/client";
 import { ErrorAlert } from "@/components/error-alert";
 import { NotInLibrary } from "@/components/not-in-library";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { allRulebooksQuery } from "@/features/rulebooks/api/queries";
 import { MoveRulebookForm } from "@/features/rulebooks/components/move-rulebook-form";
 import { ReingestActions } from "@/features/rulebooks/components/reingest-actions";
@@ -17,6 +18,7 @@ import { RenameRulebookForm } from "@/features/rulebooks/components/rename-ruleb
 import { RulebookActions } from "@/features/rulebooks/components/rulebook-actions";
 import { RulebookNotes } from "@/features/rulebooks/components/rulebook-notes";
 import { RulebookStatus } from "@/features/rulebooks/components/rulebook-status";
+import { RulebookText } from "@/features/rulebooks/components/rulebook-text";
 import { useRulebookEditing } from "@/features/rulebooks/hooks/use-rulebook-editing";
 import { pageCountText } from "@/features/rulebooks/utils/pages";
 import { pollWhileIngesting } from "@/features/rulebooks/utils/status";
@@ -37,7 +39,8 @@ function replacePageInUrl(page: number) {
 
 /**
  * A rulebook's page: its details and status, Rename, Move and Delete, ways to ingest it again,
- * and its PDF at the page in the URL's `?page=` (the first if there's none). The details come
+ * and two tabs: its PDF at the page in the URL's `?page=` (the first if there's none), and its
+ * text to correct. The details come
  * from the library's list of rulebooks, which asks again every few seconds while any rulebook is
  * being ingested. Once deleted, it goes to the rulebooks list.
  */
@@ -108,11 +111,23 @@ export function RulebookDetail({ rulebookId }: { rulebookId: number }) {
         <RulebookNotes rulebook={rulebook} />
         <ReingestActions rulebook={rulebook} />
       </div>
-      <PdfViewer
-        url={`${API_URL}/api/rulebooks/${rulebook.id}/file`}
-        page={page}
-        onPageChange={replacePageInUrl}
-      />
+      <Tabs defaultValue="pdf">
+        <TabsList>
+          <TabsTrigger value="pdf">PDF</TabsTrigger>
+          <TabsTrigger value="text">Text</TabsTrigger>
+        </TabsList>
+        {/* Both stay mounted, so switching keeps the PDF's page and any unsaved edit. */}
+        <TabsContent value="pdf" keepMounted>
+          <PdfViewer
+            url={`${API_URL}/api/rulebooks/${rulebook.id}/file`}
+            page={page}
+            onPageChange={replacePageInUrl}
+          />
+        </TabsContent>
+        <TabsContent value="text" keepMounted>
+          <RulebookText rulebook={rulebook} />
+        </TabsContent>
+      </Tabs>
     </article>
   );
 }

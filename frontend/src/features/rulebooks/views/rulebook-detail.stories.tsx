@@ -32,6 +32,14 @@ export const AtPage: Story = {
   },
 };
 
+/** The Text tab: the rulebook's Markdown, to correct. */
+export const TextTab: Story = {
+  async play({ canvas, userEvent }) {
+    await userEvent.click(await canvas.findByRole("tab", { name: "Text" }));
+    await expect(await canvas.findByRole("textbox", { name: "Rulebook text" })).toBeVisible();
+  },
+};
+
 /** Rename pressed: the name's field opens under it. */
 export const Renaming: Story = {
   async play({ canvas, userEvent }) {

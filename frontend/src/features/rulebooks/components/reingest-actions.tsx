@@ -17,7 +17,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { updateRulebookLists } from "@/features/rulebooks/api/queries";
+import { replaceInRulebookLists } from "@/features/rulebooks/api/queries";
 import { isIngesting } from "@/features/rulebooks/utils/status";
 
 /**
@@ -35,9 +35,7 @@ function useIngest(rulebook: RulebookRead, onQueued?: () => void) {
         }),
       ),
     onSuccess: (queued) => {
-      updateRulebookLists(queryClient, (rulebooks) =>
-        rulebooks.map((candidate) => (candidate.id === queued.id ? queued : candidate)),
-      );
+      replaceInRulebookLists(queryClient, queued);
       onQueued?.();
     },
   });

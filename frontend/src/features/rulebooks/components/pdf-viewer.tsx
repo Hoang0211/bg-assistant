@@ -22,7 +22,13 @@ function useWidth(ref: React.RefObject<HTMLElement | null>) {
     if (!element) {
       return;
     }
-    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    const observer = new ResizeObserver(([entry]) => {
+      // A hidden element, such as a tab not shown, keeps the width it had, so the page it shows
+      // isn't drawn again at no width.
+      if (entry.contentRect.width > 0) {
+        setWidth(entry.contentRect.width);
+      }
+    });
     observer.observe(element);
     return () => observer.disconnect();
   }, [ref]);

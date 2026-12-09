@@ -31,6 +31,23 @@ export function gameRulebooksQuery(gameId: number) {
 }
 
 /**
+ * A rulebook's Markdown, or null until every page is parsed. Its key is outside the lists', so
+ * changing the lists leaves it alone.
+ */
+export function rulebookMarkdownQuery(rulebookId: number) {
+  return queryOptions({
+    queryKey: [...RULEBOOKS_KEY, rulebookId, "markdown"],
+    queryFn: ({ signal }) =>
+      unwrap(
+        api.GET("/api/rulebooks/{rulebook_id}/markdown", {
+          params: { path: { rulebook_id: rulebookId } },
+          signal,
+        }),
+      ),
+  });
+}
+
+/**
  * Change every cached list of rulebooks with `change`, as the backend's answer to a rename or a
  * delete says, so the lists show it without asking again.
  */
@@ -40,5 +57,12 @@ export function updateRulebookLists(
 ) {
   queryClient.setQueriesData<RulebookRead[]>({ queryKey: RULEBOOK_LISTS_KEY }, (rulebooks) =>
     rulebooks === undefined ? undefined : change(rulebooks),
+  );
+}
+
+/** Put the backend's answer for one rulebook in place of its old copy, in every cached list. */
+export function replaceInRulebookLists(queryClient: QueryClient, rulebook: RulebookRead) {
+  updateRulebookLists(queryClient, (rulebooks) =>
+    rulebooks.map((candidate) => (candidate.id === rulebook.id ? rulebook : candidate)),
   );
 }

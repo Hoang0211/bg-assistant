@@ -99,6 +99,21 @@ describe("RulebookDetail", () => {
     ).toBeInTheDocument();
   });
 
+  it("shows the PDF or the text in tabs, keeping an edit when switching", async () => {
+    renderPage(CATAN_RULES);
+    await screen.findByText(/^Viewer: /);
+
+    fireEvent.click(screen.getByRole("tab", { name: "Text" }));
+    const textarea = await screen.findByRole("textbox", { name: "Rulebook text" });
+    fireEvent.change(textarea, { target: { value: "An edit." } });
+    expect(screen.queryByText(/^Viewer: /)).not.toBeVisible();
+    fireEvent.click(screen.getByRole("tab", { name: "PDF" }));
+    expect(screen.getByText(/^Viewer: /)).toBeVisible();
+    fireEvent.click(screen.getByRole("tab", { name: "Text" }));
+
+    expect(screen.getByRole("textbox", { name: "Rulebook text" })).toHaveValue("An edit.");
+  });
+
   it("opens the file at the URL's page", async () => {
     search.value = "page=8";
     renderPage(CATAN_RULES);
