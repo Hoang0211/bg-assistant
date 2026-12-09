@@ -1,8 +1,9 @@
 /**
  * How long a story waits for pdf.js to open a mock PDF, or fail to: under a second alone, but
- * over 5 seconds at times when every story runs at once.
+ * over 10 seconds at times when every story runs at once. The story project's `testTimeout`
+ * (`vitest.config.mts`) leaves room for it.
  */
-export const PDF_OPEN_TIMEOUT_MS = 10_000;
+export const PDF_OPEN_TIMEOUT_MS = 20_000;
 
 /** Escape a PDF string's special characters, and replace non-ASCII ones, so one char is one byte. */
 function pdfText(text: string): string {

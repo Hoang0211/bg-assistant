@@ -20,6 +20,9 @@ export default defineConfig({
         ],
         test: {
           name: "storybook",
+          // Over the browser default of 15 seconds, so a story waiting up to PDF_OPEN_TIMEOUT_MS
+          // (src/mocks/pdf.ts) for a PDF to open has time left for the rest of its play function.
+          testTimeout: 30_000,
           browser: {
             enabled: true,
             headless: true,
