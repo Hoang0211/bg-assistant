@@ -84,10 +84,21 @@ test-frontend:
 test-live:
     uv run --env-file .env pytest -m live --force-enable-socket
 
-# Run the Playwright end-to-end tests (starts the database first).
+# A failure keeps the stack up to look into; `just e2e-down` removes it. It uses the same ports
+# as `just dev` and `just up`, so stop the dev servers and run `just down` first: the dev
+# database keeps running in Docker after Ctrl+C.
+# Run the Playwright end-to-end tests on a stack of their own, started afresh (needs `just download-models` once).
 [working-directory: 'frontend']
-e2e: db
+e2e: e2e-up && e2e-down
     npm run e2e
+
+# Start the end-to-end tests' stack afresh: its database starts empty.
+e2e-up: e2e-down
+    docker compose -f docker-compose.yml -f docker-compose.e2e.yml up --build -d --wait
+
+# Remove the end-to-end tests' stack.
+e2e-down:
+    docker compose -f docker-compose.yml -f docker-compose.e2e.yml down --volumes
 
 # --- Database and API types ---
 

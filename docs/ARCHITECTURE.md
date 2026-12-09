@@ -272,11 +272,12 @@ Tests are written with each feature, not at the end. A milestone is done only wh
 - A Storybook story for every component state; story tests run interaction and a11y checks (violations fail the test), sharing MSW handlers with the unit tests.
 
 **End-to-end**
-- Playwright against the app with the fake LLM, so it's deterministic and needs no API key: adding a game with several PDFs (one of them a duplicate), editing and deleting it, renaming, moving and deleting a rulebook, a chat that asks for clarification and then cites a page, a recommendation request, and an out-of-scope question answered from the web.
+- Playwright against the app with the fake LLM, so it's deterministic and needs no API key: adding a game with several PDFs (one of them already another game's), editing and deleting it, renaming, moving and deleting a rulebook, a rulebook's page (its PDF at a page, and an edit to its text), and, from milestone 9, a chat that asks for clarification and then cites a page, a recommendation request, and an out-of-scope question answered from the web.
+- The tests run on a stack of their own (`just e2e`: `docker-compose.e2e.yml` over the main file), started afresh: its own compose project, the database and uploads in memory, so each run starts empty and the dev library is never touched; `LLM_PROVIDER=fake`, whose provider writes the same short page for each page a parse asks for; and the embedding model mounted from the host's Hugging Face cache. Each test adds its own games through the API, with names and PDFs no other test has, so the tests can share the stack.
 
 ## Development and delivery
 
-- **Two ways to run:** day-to-day development runs the backend and frontend on the host with hot reload (`just dev`), with only Postgres in Docker. `just up` runs all three as containers, which is what CI's e2e job uses.
+- **Two ways to run:** day-to-day development runs the backend and frontend on the host with hot reload (`just dev`), with only Postgres in Docker. `just up` runs all three as containers; the e2e tests run the same images on a stack of their own (see Testing).
 - **Images:**
   - The backend image installs locked dependencies in a cached layer, then copies the code; at start it runs `alembic upgrade head`, then `exec uvicorn`.
   - The frontend image is a two-stage build of Next.js's standalone output. `NEXT_PUBLIC_API_URL` is a build argument, because it's inlined into the browser bundle at build time. The Next.js server reaches the backend at `API_URL`, a runtime variable set to `http://backend:8000` in compose, because inside the frontend container `localhost` is the container itself.
@@ -287,9 +288,9 @@ Tests are written with each feature, not at the end. A milestone is done only wh
   1. **backend:** `uv sync --locked`, Ruff, mypy, pytest with coverage (the integration tests start their own pgvector container with testcontainers and run the migrations in it)
   2. **frontend:** `npm ci`, ESLint, Prettier, tsc, Vitest (unit and story tests), the Next.js build and the Storybook build
   3. **contract:** regenerate the OpenAPI schema and TypeScript types and fail if they differ from the committed ones
-  4. **e2e:** start the app in containers, run Playwright, and on failure print container logs and upload traces
+  4. **e2e:** `just e2e`, which starts the tests' own stack in containers and runs Playwright; on failure, print container logs and upload traces
 
-  From milestone 4, the backend job restores a cache of the Hugging Face embedding model.
+  The backend and e2e jobs restore a cache of the Hugging Face embedding model, keyed on the lock file and the config, and download it on a miss.
 
 ## Milestones
 

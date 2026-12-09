@@ -31,7 +31,7 @@ from app.llm.base import (
     WebSource,
     create_llm_provider,
 )
-from app.llm.fake import Call, ChatCall, FakeLLMProvider
+from app.llm.fake import FAKE_PAGE, Call, ChatCall, FakeLLMProvider
 from app.llm.openai import OpenAIProvider
 
 
@@ -147,8 +147,12 @@ def _bad_request(code: str) -> BadRequestError:
     )
 
 
-def test_create_llm_provider_returns_the_fake_one_when_set() -> None:
-    assert isinstance(create_llm_provider(Settings(llm_provider="fake")), FakeLLMProvider)
+async def test_create_llm_provider_returns_the_fake_one_writing_its_page_when_set() -> None:
+    provider = create_llm_provider(Settings(llm_provider="fake"))
+
+    assert isinstance(provider, FakeLLMProvider)
+    completion = await provider.complete("model", "Copy the page.", [], 100, "low")
+    assert completion.text == FAKE_PAGE
 
 
 def test_create_llm_provider_returns_openai_with_a_key() -> None:
@@ -217,6 +221,22 @@ async def test_fake_llm_provider_returns_a_scripted_completion_as_it_is() -> Non
 async def test_fake_llm_provider_raises_when_no_reply_is_left() -> None:
     with pytest.raises(RuntimeError, match="no scripted reply"):
         await FakeLLMProvider([]).complete("model", "", [], 100, "low")
+
+
+async def test_fake_llm_provider_completes_with_its_fallback_once_the_replies_run_out() -> None:
+    provider = FakeLLMProvider(["first"], fallback_text="page")
+
+    replies = [(await provider.complete("model", "", [], 100, "low")).text for _ in range(3)]
+
+    assert replies == ["first", "page", "page"]
+    assert len(provider.calls) == 3
+
+
+async def test_fake_llm_provider_has_no_fallback_for_a_structured_reply() -> None:
+    provider = FakeLLMProvider([], fallback_text="page")
+
+    with pytest.raises(RuntimeError, match="no scripted reply"):
+        await provider.complete_structured("model", "", [], _Reply, 100, "low")
 
 
 async def test_fake_llm_provider_raises_a_scripted_error() -> None:

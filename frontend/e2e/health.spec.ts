@@ -1,6 +1,5 @@
 import { expect, test } from "@playwright/test";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+import { API_URL } from "./library";
 const BANNER = { name: "Connection problem" };
 
 test("the page can reach the backend, and no banner shows while it is up", async ({ page }) => {

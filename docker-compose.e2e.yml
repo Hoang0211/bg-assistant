@@ -1,0 +1,20 @@
+# The end-to-end tests' stack, over docker-compose.yml (`just e2e`): a project of its own, so the
+# dev database and uploads are never touched; a database and uploads kept in memory, gone with the
+# containers; the fake LLM, so ingestion needs no API key; and the embedding model from the
+# host's Hugging Face cache (`just download-models`), so it isn't downloaded on each run.
+name: bg-assistant-e2e
+
+services:
+  db:
+    volumes: !reset []
+    tmpfs:
+      - /var/lib/postgresql/data
+  backend:
+    # Not backend/.env: no API key, and no tracing to LangSmith.
+    env_file: !reset []
+    environment:
+      LLM_PROVIDER: fake
+    volumes: !override
+      - ~/.cache/huggingface:/root/.cache/huggingface
+    tmpfs:
+      - /app/data

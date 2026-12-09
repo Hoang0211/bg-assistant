@@ -109,19 +109,33 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - uses: extractions/setup-just@v4
-      - name: Start the app in containers
-        run: just up
+      # Uploads are read with the embedding model, which the e2e stack mounts from this cache.
+      - name: Restore the embedding model
+        id: models
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/huggingface
+          key: embedder-${{ hashFiles('backend/uv.lock', 'backend/app/config.py') }}
+          restore-keys: embedder-
+      - uses: astral-sh/setup-uv@v10.3.2
+        if: steps.models.outputs.cache-hit != 'true'
+        with:
+          version: "0.13.0"
+          enable-cache: true
+      - name: Download the embedding model
+        if: steps.models.outputs.cache-hit != 'true'
+        run: just download-models
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci
       - name: Install Chromium
         working-directory: frontend
         run: npx playwright install --with-deps chromium
-      - name: Run the end-to-end tests
+      - name: Run the end-to-end tests on their own stack
         run: just e2e
       - name: Show container logs
         if: failure()
-        run: docker compose logs
+        run: docker compose -f docker-compose.yml -f docker-compose.e2e.yml logs
       - name: Upload Playwright traces
         if: failure()
         uses: actions/upload-artifact@v7

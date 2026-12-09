@@ -74,7 +74,7 @@ Then open http://localhost:3000. The API docs are at http://localhost:8000/docs.
 | `just lint` | Ruff, mypy, ESLint, Prettier and TypeScript checks |
 | `just format` | Formats the backend and frontend code |
 | `just test` | Backend tests with coverage, frontend unit tests and Storybook story tests |
-| `just e2e` | Playwright end-to-end tests |
+| `just e2e` | Playwright end-to-end tests, on a stack of their own that starts empty (stop the dev servers and run `just down` first) |
 | `just storybook` | Storybook at http://localhost:6006 |
 | `just gen-types` | Regenerates the frontend's API types from the backend |
 
