@@ -19,8 +19,17 @@ import {
 import { Button } from "@/components/ui/button";
 import { updateRulebookLists } from "@/features/rulebooks/api/queries";
 
-/** A rulebook's Delete button and its confirmation. A deleted rulebook leaves every list. */
-export function DeleteRulebookDialog({ rulebook }: { rulebook: RulebookRead }) {
+/**
+ * A rulebook's Delete button and its confirmation. A deleted rulebook leaves every list;
+ * `onDeleted` runs just before, while the lists still have it.
+ */
+export function DeleteRulebookDialog({
+  rulebook,
+  onDeleted,
+}: {
+  rulebook: RulebookRead;
+  onDeleted?: () => void;
+}) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const deletion = useMutation({
@@ -32,6 +41,7 @@ export function DeleteRulebookDialog({ rulebook }: { rulebook: RulebookRead }) {
       ),
     onSuccess: () => {
       setOpen(false);
+      onDeleted?.();
       updateRulebookLists(queryClient, (rulebooks) =>
         rulebooks.filter((candidate) => candidate.id !== rulebook.id),
       );

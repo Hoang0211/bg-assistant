@@ -5,12 +5,12 @@ import { Pencil } from "lucide-react";
 import Link from "next/link";
 import { ApiError } from "@/api/client";
 import { ErrorAlert } from "@/components/error-alert";
+import { NotInLibrary } from "@/components/not-in-library";
 import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { gameQuery, gamesQuery } from "@/features/games/api/queries";
 import { DeleteGameDialog } from "@/features/games/components/delete-game-dialog";
 import { ExpansionNote, GenreBadges } from "@/features/games/components/game-summary";
-import { NotInLibrary } from "@/features/games/components/not-in-library";
 import { formatFacts, formatPublished } from "@/features/games/utils/format";
 import { GameRulebooks } from "@/features/rulebooks/components/game-rulebooks";
 
@@ -30,7 +30,7 @@ export function GameDetail({ gameId }: { gameId: number }) {
   }
   if (game.isError) {
     if (game.error instanceof ApiError && game.error.status === 404) {
-      return <NotInLibrary />;
+      return <NotInLibrary item="game" />;
     }
     return (
       <ErrorAlert

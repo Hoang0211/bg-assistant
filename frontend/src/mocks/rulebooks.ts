@@ -222,5 +222,7 @@ export const rulebookHandlers = {
     /** Saves nothing: answers with the rulebook queued, as Retry and Parse again both do. */
     ok: http.post(ingest, ({ params }) => queueAgain(params.rulebookId, 202)),
     queued: http.post(ingest, () => ruleViolation(QUEUED)),
+    loading: http.post(ingest, staysLoading()),
+    unreachable: http.post(ingest, () => HttpResponse.error()),
   },
 };

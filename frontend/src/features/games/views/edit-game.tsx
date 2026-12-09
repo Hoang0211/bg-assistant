@@ -5,10 +5,10 @@ import { useRouter } from "next/navigation";
 import { api, ApiError, unwrap } from "@/api/client";
 import type { GameCreate } from "@/api/types";
 import { ErrorAlert } from "@/components/error-alert";
+import { NotInLibrary } from "@/components/not-in-library";
 import { Skeleton } from "@/components/ui/skeleton";
 import { GAMES_KEY, gameQuery, gamesQuery } from "@/features/games/api/queries";
 import { GameForm } from "@/features/games/components/game-form";
-import { NotInLibrary } from "@/features/games/components/not-in-library";
 import { valuesFromGame } from "@/features/games/utils/game-form";
 import { RULEBOOKS_KEY } from "@/features/rulebooks/api/queries";
 
@@ -34,7 +34,7 @@ export function EditGame({ gameId }: { gameId: number }) {
   });
 
   if (game.isError && game.error instanceof ApiError && game.error.status === 404) {
-    return <NotInLibrary />;
+    return <NotInLibrary item="game" />;
   }
   if (game.isError || library.isError) {
     const failed = game.isError ? game : library;

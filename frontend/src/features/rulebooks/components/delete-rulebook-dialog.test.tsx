@@ -1,6 +1,6 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RulebookRead } from "@/api/types";
 import { gameRulebooksQuery } from "@/features/rulebooks/api/queries";
 import { DeleteRulebookDialog } from "@/features/rulebooks/components/delete-rulebook-dialog";
@@ -11,7 +11,7 @@ import { server } from "@/mocks/server";
 
 const CATAN_RULES = rulebooks.find((rulebook) => rulebook.filename === "catan-rules.pdf")!;
 
-function renderDialog() {
+function renderDialog(onDeleted?: () => void) {
   const client = createTestQueryClient();
   client.setQueryData(
     gameRulebooksQuery(1).queryKey,
@@ -19,7 +19,7 @@ function renderDialog() {
   );
   render(
     <QueryClientProvider client={client}>
-      <DeleteRulebookDialog rulebook={CATAN_RULES} />
+      <DeleteRulebookDialog rulebook={CATAN_RULES} onDeleted={onDeleted} />
     </QueryClientProvider>,
   );
   return client;
@@ -75,6 +75,20 @@ describe("DeleteRulebookDialog", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(paths).toEqual(["/api/rulebooks/1"]);
     expect(cachedNames(client)).toEqual(["catan-almanac.pdf"]);
+  });
+
+  it("says it's deleted while the cached lists still have it", async () => {
+    let namesWhenTold: string[] | undefined;
+    const onDeleted = vi.fn(() => {
+      namesWhenTold = cachedNames(client);
+    });
+    const client = renderDialog(onDeleted);
+    const dialog = await openDialog();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(onDeleted).toHaveBeenCalledOnce());
+    expect(namesWhenTold).toEqual(["catan-almanac.pdf", "catan-rules.pdf"]);
   });
 
   it("can't be sent twice while the first is on its way", async () => {

@@ -84,9 +84,10 @@ bg-assistant/
 ├─ frontend/
 │  ├─ src/                all frontend code (the @/ import alias points here)
 │  │  ├─ app/             routes: / (a new chat), games/, games/[id]/, games/[id]/edit/, games/new/,
-│  │  │                   rulebooks/, chat/[conversationId]/ (/chat redirects to /)
+│  │  │                   rulebooks/, rulebooks/[id]/, chat/[conversationId]/ (/chat redirects to /)
 │  │  ├─ components/      shared by every feature: site-header.tsx (the app's navigation),
-│  │  │                   error-alert.tsx (a failed load or render); ui/: shadcn components
+│  │  │                   error-alert.tsx (a failed load or render), not-in-library.tsx (an id
+│  │  │                   with no game or rulebook); ui/: shadcn components
 │  │  ├─ features/        health/, games/, rulebooks/, chat/, each split as it needs into views/
 │  │  │                   (what a route renders), components/ (what views are built from),
 │  │  │                   hooks/ (state its components share, like uploads in progress), api/
@@ -94,8 +95,8 @@ bg-assistant/
 │  │  │                   next to the file they cover
 │  │  ├─ api/             generated types (schema.d.ts), fetch clients and errors.ts (messages for
 │  │  │                   failed requests, and FastAPI's 422s split for a form)
-│  │  ├─ lib/             the query client, the fonts, form helpers and small hooks shared by
-│  │  │                   every feature
+│  │  ├─ lib/             the query client, the fonts, form helpers, reading ids and pages from
+│  │  │                   URLs, and small hooks shared by every feature
 │  │  └─ mocks/           MSW handlers per resource with named variants, one fixture library and a
 │  │                      sample PDF; shared by Storybook and Vitest
 │  ├─ e2e/                Playwright tests
@@ -169,7 +170,7 @@ Games and rulebooks are separate operations: a game is created from its fields a
 - `GET /api/rulebooks/{id}/markdown` returns the rulebook's Markdown, or null until every page is parsed. `PUT` replaces it and queues the rulebook, so its chunks are rebuilt from the edit with no model call. It's refused (422) while the rulebook is queued or being ingested, before it has a whole copy, and when the edit doesn't keep each page's `<!-- page N -->` line, alone on its line, 1 to `page_count` in order, since the chunks' page citations come from them.
 - `POST /api/rulebooks/{id}/ingest` queues a rulebook again (202), reusing its Markdown or finishing it from the first missing page. With `{"reparse": true}` the Markdown is dropped first, so the model reads every page again (and is paid). It's dropped at once rather than flagged on the queued job, so a restart before the job runs can't fall back to the old copy. Refused (422) while the rulebook is queued or being ingested; the check and the status change are one statement, so two requests at once can't both pass.
 
-**Frontend:** each game's page has a Rulebooks section (open in the viewer, rename, delete, add); the `/rulebooks` page lists every rulebook in the library with the same actions plus moving to another game.
+**Frontend:** each game's page has a Rulebooks section (open in the viewer, rename, delete, add); the `/rulebooks` page lists every rulebook in the library with the same actions plus moving to another game. Each rulebook's page, `/rulebooks/{id}`, has the same rename, move and delete (a delete goes to `/rulebooks`), shows its status with Retry (failed only: finishes from the first missing page) and Parse again (every page, after a confirmation that it costs credit), and its PDF at the page in `?page=N`, which is where a citation opens it. A page turn replaces `?page=` through the History API, which Next.js's router follows, so it asks the server for nothing, and the last page stays on screen until the next is drawn. Its details come from `GET /api/rulebooks`, picked by id: that list already polls while anything is being ingested and is shared with the `/rulebooks` page, so the API needs no single-rulebook GET.
 
 **Ingestion and reindexing**
 - Ingestion runs once per rulebook; chat only embeds the question. Each model loads once per backend process. The embedding model, and the libraries it needs, load on the first ingestion job rather than at startup, so `--reload` in `just dev` doesn't wait about 10 s for them. Milestone 6 decides whether chat shares that instance or loads it at startup, so the first question doesn't wait.
