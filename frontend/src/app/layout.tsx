@@ -1,17 +1,10 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { SiteHeader } from "@/components/site-header";
 import { HealthBanner } from "@/features/health/components/health-banner";
+import { geist, geistMono } from "@/lib/fonts";
 import { cn } from "@/lib/utils";
 import { Providers } from "./providers";
-
-const geist = Geist({ subsets: ["latin"], variable: "--font-sans" });
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
 
 export const metadata: Metadata = {
   title: { default: "Board Game Assistant", template: "%s · Board Game Assistant" },

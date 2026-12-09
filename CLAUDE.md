@@ -7,7 +7,7 @@ The design (stack and reasons, data model, flows, chat graph, RAG pipeline, test
 ## Structure
 
 - `backend/`: FastAPI app (`app/`), Alembic migrations, pytest tests. Python 3.12 managed by uv; run backend commands from this folder.
-- `frontend/`: Next.js app; all code under `src/` (import with `@/`). Each feature in `src/features/` puts what its routes render in `views/`, the components they're built from in `components/`, its query keys and fetches in `api/` and its helpers in `utils/`, using only the folders it needs. Stories and tests sit next to the file they cover; MSW handlers in `src/mocks/` are shared by Storybook and Vitest.
+- `frontend/`: Next.js app; all code under `src/` (import with `@/`). Each feature in `src/features/` puts what its routes render in `views/`, the components they're built from in `components/`, hooks holding state its components share in `hooks/`, its query keys and fetches in `api/` and its helpers in `utils/`, using only the folders it needs. Stories and tests sit next to the file they cover; MSW handlers in `src/mocks/` are shared by Storybook and Vitest.
 - `justfile` (root): every development command. `docker-compose.yml`: db, backend, frontend.
 
 ## Commands

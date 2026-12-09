@@ -2,8 +2,13 @@ import type { Preview } from "@storybook/nextjs-vite";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { mswLoader } from "msw-storybook-addon/csf3";
 import "@/app/globals.css";
+import { geist, geistMono } from "@/lib/fonts";
 import { createTestQueryClient } from "@/lib/query-client";
 import { handlers } from "@/mocks/handlers";
+
+// The fonts go on <html>, as in the app's layout, so dialogs in portals get them too. Without
+// them, stories fall back to the browser's serif font, whose letters sit lower beside icons.
+document.documentElement.classList.add(geist.variable, geistMono.variable, "antialiased");
 
 const preview: Preview = {
   parameters: {

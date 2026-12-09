@@ -85,12 +85,17 @@ bg-assistant/
 │  ├─ src/                all frontend code (the @/ import alias points here)
 │  │  ├─ app/             routes: / (a new chat), games/, games/[id]/, games/[id]/edit/, games/new/,
 │  │  │                   rulebooks/, chat/[conversationId]/ (/chat redirects to /)
-│  │  ├─ components/      site-header.tsx (the app's navigation); ui/: shadcn components
+│  │  ├─ components/      shared by every feature: site-header.tsx (the app's navigation),
+│  │  │                   error-alert.tsx (a failed load or render); ui/: shadcn components
 │  │  ├─ features/        health/, games/, rulebooks/, chat/, each split as it needs into views/
 │  │  │                   (what a route renders), components/ (what views are built from),
-│  │  │                   api/ (query keys and fetches) and utils/ (helpers); stories and tests
-│  │  │                   sit next to the file they cover
-│  │  ├─ api/             generated types (schema.d.ts) and fetch clients
+│  │  │                   hooks/ (state its components share, like uploads in progress), api/
+│  │  │                   (query keys and fetches) and utils/ (helpers); stories and tests sit
+│  │  │                   next to the file they cover
+│  │  ├─ api/             generated types (schema.d.ts), fetch clients and errors.ts (messages for
+│  │  │                   failed requests, and FastAPI's 422s split for a form)
+│  │  ├─ lib/             the query client, the fonts, form helpers and small hooks shared by
+│  │  │                   every feature
 │  │  └─ mocks/           MSW handlers per resource with named variants, one fixture library and a
 │  │                      sample PDF; shared by Storybook and Vitest
 │  ├─ e2e/                Playwright tests

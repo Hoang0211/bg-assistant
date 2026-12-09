@@ -37,9 +37,24 @@ describe("GameDetail", () => {
     renderGame(PANDEMIC);
 
     await screen.findByRole("heading", { level: 1, name: "Pandemic" });
-    // Pandemic has no publisher, year or description: its facts are its only paragraph.
+    // Pandemic has no publisher, year or description: its facts are its only paragraph, outside
+    // the sections below them.
     expect(screen.queryByText(/Published/)).not.toBeInTheDocument();
-    expect(screen.getByRole("article").querySelectorAll("p")).toHaveLength(1);
+    const paragraphs = [...screen.getByRole("article").querySelectorAll("p")].filter(
+      (paragraph) => !paragraph.closest("section"),
+    );
+    expect(paragraphs).toHaveLength(1);
+  });
+
+  it("shows the game's rulebooks", async () => {
+    renderGame(CATAN);
+
+    const section = await screen.findByRole("region", { name: "Rulebooks" });
+
+    expect(await within(section).findByRole("link", { name: "catan-rules.pdf" })).toHaveAttribute(
+      "href",
+      "/rulebooks/1",
+    );
   });
 
   it("links to the game's edit page", async () => {

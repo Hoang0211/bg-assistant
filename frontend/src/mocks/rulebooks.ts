@@ -7,7 +7,14 @@ import type {
 } from "@/api/types";
 import { games, rulebookMarkdown, rulebooks } from "@/mocks/fixtures";
 import { samplePdf } from "@/mocks/pdf";
-import { noContent, notFound, ruleViolation, staysLoading, url } from "@/mocks/responses";
+import {
+  invalidBody,
+  noContent,
+  notFound,
+  ruleViolation,
+  staysLoading,
+  url,
+} from "@/mocks/responses";
 
 const gameRulebooks = url("/games/:gameId/rulebooks");
 const all = url("/rulebooks");
@@ -82,6 +89,7 @@ export const rulebookHandlers = {
     }),
     empty: http.get(gameRulebooks, () => HttpResponse.json<RulebookRead[]>([])),
     loading: http.get(gameRulebooks, staysLoading()),
+    unreachable: http.get(gameRulebooks, () => HttpResponse.error()),
   },
   add: {
     /** Saves nothing: answers with a new rulebook named after the sent file, waiting to be parsed. */
@@ -115,6 +123,7 @@ export const rulebookHandlers = {
     ),
     unreadable: http.post(gameRulebooks, () => ruleViolation("the file is not a readable PDF")),
     loading: http.post(gameRulebooks, staysLoading()),
+    unreachable: http.post(gameRulebooks, () => HttpResponse.error()),
   },
   listAll: {
     ok: http.get(all, () => HttpResponse.json<RulebookRead[]>(rulebooks)),
@@ -155,10 +164,17 @@ export const rulebookHandlers = {
     }),
     notFound: http.patch(one, ({ params }) => rulebookNotFound(params.rulebookId)),
     ruleViolation: http.patch(one, () => ruleViolation("game 99 does not exist")),
+    invalid: http.patch(one, () =>
+      invalidBody("filename", "String should have at most 255 characters", "string_too_long"),
+    ),
+    loading: http.patch(one, staysLoading()),
+    unreachable: http.patch(one, () => HttpResponse.error()),
   },
   delete: {
     ok: http.delete(one, noContent),
     notFound: http.delete(one, ({ params }) => rulebookNotFound(params.rulebookId)),
+    loading: http.delete(one, staysLoading()),
+    unreachable: http.delete(one, () => HttpResponse.error()),
   },
   markdown: {
     /** A ready rulebook's Markdown, and null for one whose pages aren't all parsed yet. */

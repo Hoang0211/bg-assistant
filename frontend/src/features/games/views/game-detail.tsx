@@ -11,6 +11,7 @@ import { gameQuery, gamesQuery } from "@/features/games/api/queries";
 import { DeleteGameDialog } from "@/features/games/components/delete-game-dialog";
 import { ExpansionNote, GenreBadges } from "@/features/games/components/game-summary";
 import { formatFacts, formatPublished } from "@/features/games/utils/format";
+import { GameRulebooks } from "@/features/rulebooks/components/game-rulebooks";
 
 function NotInLibrary() {
   return (
@@ -85,6 +86,8 @@ export function GameDetail({ gameId }: { gameId: number }) {
         </div>
       )}
       {data.description && <p className="max-w-prose">{data.description}</p>}
+
+      <GameRulebooks gameId={data.id} />
 
       {expansions.length > 0 && (
         <section aria-labelledby="expansions" className="space-y-2">
