@@ -9,7 +9,7 @@ import { api, unwrap } from "@/api/client";
 import type { RulebookRead } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { RULEBOOK_LISTS_KEY, replaceInRulebookLists } from "@/features/rulebooks/api/queries";
+import { replaceInRulebookLists } from "@/features/rulebooks/api/queries";
 import { showSaveErrors } from "@/lib/forms";
 
 // The backend's limits on a rulebook's name: it strips whitespace, then wants 1 to 255 characters.
@@ -43,11 +43,10 @@ export function RenameRulebookForm({
           body: { filename },
         }),
       ),
-    onSuccess: async (renamed) => {
-      // The new name shows at once; the lists then ask again, since a new name can change a
-      // rulebook's place in them, and the backend's order is the one to show.
-      await replaceInRulebookLists(queryClient, renamed);
-      void queryClient.invalidateQueries({ queryKey: RULEBOOK_LISTS_KEY });
+    onSuccess: (renamed) => {
+      // The new name shows at once; the lists then ask again, which also puts the rulebook in
+      // its place in the backend's order, since a new name can change it.
+      replaceInRulebookLists(queryClient, renamed);
       onDone();
     },
     onError: (error) => showSaveErrors(form, error),

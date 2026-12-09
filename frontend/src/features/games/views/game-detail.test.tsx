@@ -146,6 +146,21 @@ describe("GameDetail", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("says the game is gone when asking for it again finds it deleted, as after Back", async () => {
+    const client = renderGame(CATAN);
+    await screen.findByRole("heading", { level: 1, name: "Catan" });
+
+    server.use(gameHandlers.get.notFound);
+    await act(async () => {
+      await client.refetchQueries();
+      // TanStack Query tells the page in a timeout of 0 after the fetch.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(screen.getByText("This game isn't in your library")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { level: 1, name: "Catan" })).not.toBeInTheDocument();
+  });
+
   it("tells its delete dialog that a base game's expansions stay", async () => {
     renderGame(CATAN);
     await screen.findByRole("region", { name: "Expansions" });

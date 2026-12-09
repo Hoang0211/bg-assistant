@@ -67,7 +67,7 @@ function MarkdownForm({ rulebook, markdown }: { rulebook: RulebookRead; markdown
       // and keeps it over the text a later parse writes.
       form.reset({ markdown: text }, { keepDirtyValues: false });
       queryClient.setQueryData(rulebookMarkdownQuery(rulebook.id).queryKey, { markdown: text });
-      return replaceInRulebookLists(queryClient, queued);
+      replaceInRulebookLists(queryClient, queued);
     },
     onError: (error) => showSaveErrors(form, error),
   });
@@ -99,7 +99,8 @@ function MarkdownForm({ rulebook, markdown }: { rulebook: RulebookRead; markdown
         aria-label="Rulebook text"
         aria-invalid={message ? true : undefined}
         aria-describedby={describedBy}
-        readOnly={ingesting}
+        // Also while saving: the saved text then takes the field's place.
+        readOnly={ingesting || save.isPending}
         spellCheck={false}
         className="field-sizing-fixed h-[70vh] font-mono"
         {...form.register("markdown")}

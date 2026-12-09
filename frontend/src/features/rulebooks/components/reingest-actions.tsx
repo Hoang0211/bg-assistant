@@ -34,8 +34,8 @@ function useIngest(rulebook: RulebookRead, onQueued?: () => void) {
           body: { reparse },
         }),
       ),
-    onSuccess: async (queued) => {
-      await replaceInRulebookLists(queryClient, queued);
+    onSuccess: (queued) => {
+      replaceInRulebookLists(queryClient, queued);
       onQueued?.();
     },
   });

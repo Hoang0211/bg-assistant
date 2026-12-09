@@ -1,9 +1,12 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { INGEST_POLL_MS } from "@/features/rulebooks/utils/status";
 import { RulebookDetail } from "@/features/rulebooks/views/rulebook-detail";
 import { createTestQueryClient } from "@/lib/query-client";
+import { rulebooks } from "@/mocks/fixtures";
+import { url } from "@/mocks/responses";
 import { rulebookHandlers } from "@/mocks/rulebooks";
 import { server } from "@/mocks/server";
 
@@ -162,6 +165,12 @@ describe("RulebookDetail", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Delete catan-rules.pdf" }));
     const dialog = await screen.findByRole("alertdialog");
+    // The list asked for again after the delete, as the backend answers it then.
+    server.use(
+      http.get(url("/rulebooks"), () =>
+        HttpResponse.json(rulebooks.filter((rulebook) => rulebook.id !== CATAN_RULES)),
+      ),
+    );
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 
     await waitFor(() => expect(push).toHaveBeenCalledWith("/rulebooks"));

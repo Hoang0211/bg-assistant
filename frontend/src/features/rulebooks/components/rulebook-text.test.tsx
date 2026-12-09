@@ -141,14 +141,17 @@ describe("RulebookText", () => {
     expect(sent.filter(({ request }) => request.startsWith("PUT"))).toEqual([]);
   });
 
-  it("can't be saved twice while the first save is on its way", async () => {
+  it("can't be saved twice, or edited, while the first save is on its way", async () => {
     server.use(rulebookHandlers.updateMarkdown.loading);
     renderText();
+    const textarea = await field();
 
-    type(await field(), `${STORED}\nA fix.`);
+    type(textarea, `${STORED}\nA fix.`);
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     expect(await screen.findByRole("button", { name: "Saving…" })).toBeDisabled();
+    // Once saved, the field takes the saved text, which would drop anything typed meanwhile.
+    expect(textarea).toHaveAttribute("readonly");
   });
 
   it("says why the backend refused the save, and keeps the edit", async () => {

@@ -28,10 +28,12 @@ export function GameDetail({ gameId }: { gameId: number }) {
       </div>
     );
   }
+  // Gone whenever the backend says so, even with the game still cached, as after Back from its
+  // deletion. Any other failed refetch keeps the game on screen.
+  if (game.isError && game.error instanceof ApiError && game.error.status === 404) {
+    return <NotInLibrary item="game" />;
+  }
   if (game.isLoadingError) {
-    if (game.error instanceof ApiError && game.error.status === 404) {
-      return <NotInLibrary item="game" />;
-    }
     return (
       <ErrorAlert
         title="Couldn't load this game"

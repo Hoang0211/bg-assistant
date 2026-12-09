@@ -49,23 +49,23 @@ export function rulebookMarkdownQuery(rulebookId: number) {
 
 /**
  * Change every cached list of rulebooks with `change`, as the backend's answer to a change says,
- * so the lists show it without asking again. A list request already on its way is dropped first:
- * it was read before the change, and its answer would undo it. The next poll asks afresh.
+ * so the lists show it at once, then ask for them again. Asking again drops any list request
+ * already on its way, keeping the change: one read before the change would undo it, and one read
+ * after another change, such as an upload, would be lost with a rollback.
  */
-export async function updateRulebookLists(
+export function updateRulebookLists(
   queryClient: QueryClient,
   change: (rulebooks: RulebookRead[]) => RulebookRead[],
 ) {
-  // Awaited, as TanStack's docs do: the request is only promised to be dropped once this settles.
-  await queryClient.cancelQueries({ queryKey: RULEBOOK_LISTS_KEY });
   queryClient.setQueriesData<RulebookRead[]>({ queryKey: RULEBOOK_LISTS_KEY }, (rulebooks) =>
     rulebooks === undefined ? undefined : change(rulebooks),
   );
+  void queryClient.invalidateQueries({ queryKey: RULEBOOK_LISTS_KEY });
 }
 
 /** Put the backend's answer for one rulebook in place of its old copy, in every cached list. */
 export function replaceInRulebookLists(queryClient: QueryClient, rulebook: RulebookRead) {
-  return updateRulebookLists(queryClient, (rulebooks) =>
+  updateRulebookLists(queryClient, (rulebooks) =>
     rulebooks.map((candidate) => (candidate.id === rulebook.id ? rulebook : candidate)),
   );
 }

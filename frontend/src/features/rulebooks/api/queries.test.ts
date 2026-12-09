@@ -1,5 +1,7 @@
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { http, HttpResponse } from "msw";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import type { RulebookRead } from "@/api/types";
 import {
   allRulebooksQuery,
   gameRulebooksQuery,
@@ -75,33 +77,81 @@ describe("RULEBOOKS_KEY", () => {
   });
 });
 
+/**
+ * A backend whose rulebooks a test changes as it goes, and a list on screen. Each list request
+ * reads the backend when it reaches it. The first then answers only once `answer` is called, as a
+ * request still on its way would; `firstRead` settles once it has read, since MSW reaches its
+ * handler only after the request is sent, and a change made before then would be read too.
+ */
+function listOnScreen(initial: RulebookRead[]) {
+  const client = createTestQueryClient();
+  client.setQueryData(allRulebooksQuery().queryKey, initial);
+  let backend = initial;
+  let answer!: () => void;
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  let read!: () => void;
+  const firstRead = new Promise<void>((resolve) => {
+    read = resolve;
+  });
+  let requests = 0;
+  server.use(
+    http.get(url("/rulebooks"), async () => {
+      const rulebooks = backend;
+      requests += 1;
+      if (requests === 1) {
+        read();
+        await answered;
+      }
+      return HttpResponse.json(rulebooks);
+    }),
+  );
+  // Watched, as a page showing the list watches it.
+  const observer = new QueryObserver(client, allRulebooksQuery());
+  const unsubscribe = observer.subscribe(() => {});
+  onTestFinished(unsubscribe);
+  const setBackend = (rulebooks: RulebookRead[]) => {
+    backend = rulebooks;
+  };
+  return { client, observer, setBackend, firstRead, answer };
+}
+
+/** The cached list once every list request has answered. */
+async function settledList(client: QueryClient) {
+  await vi.waitFor(() => expect(client.isFetching()).toBe(0));
+  return client.getQueryData(allRulebooksQuery().queryKey);
+}
+
 describe("updateRulebookLists", () => {
-  it("drops a list request already on its way, so its older answer can't undo the change", async () => {
-    const client = createTestQueryClient();
-    client.setQueryData(allRulebooksQuery().queryKey, rulebooks);
+  it("doesn't let a poll that read the list before the change undo it", async () => {
     const failed = rulebooks.find((rulebook) => rulebook.status === "failed")!;
     const queued = { ...failed, status: "uploaded" as const };
-    // A poll that read the lists before the change, and answers after it.
-    let answer!: () => void;
-    const answered = new Promise<void>((resolve) => {
-      answer = resolve;
-    });
-    server.use(
-      http.get(url("/rulebooks"), async () => {
-        await answered;
-        return HttpResponse.json(rulebooks);
-      }),
-    );
-    const polled = client
-      .fetchQuery({ ...allRulebooksQuery(), staleTime: 0 })
-      .catch(() => undefined);
+    const { client, observer, setBackend, firstRead, answer } = listOnScreen(rulebooks);
+    void observer.refetch(); // a poll, reading "failed"
+    await firstRead;
 
-    await replaceInRulebookLists(client, queued);
+    setBackend(rulebooks.map((rulebook) => (rulebook.id === failed.id ? queued : rulebook)));
+    replaceInRulebookLists(client, queued);
     answer();
-    await polled;
 
-    const listed = client.getQueryData(allRulebooksQuery().queryKey);
+    const listed = await settledList(client);
     expect(listed?.find((rulebook) => rulebook.id === failed.id)?.status).toBe("uploaded");
+  });
+
+  it("doesn't drop what a newer request brings, such as an upload, for the change", async () => {
+    const [kept, deleted] = rulebooks;
+    const uploaded = { ...kept, id: 99, filename: "uploaded.pdf", status: "uploaded" as const };
+    const { client, observer, setBackend, firstRead, answer } = listOnScreen([kept, deleted]);
+    setBackend([kept, deleted, uploaded]);
+    void observer.refetch(); // the upload's refetch, reading the new rulebook
+    await firstRead;
+
+    setBackend([kept, uploaded]);
+    updateRulebookLists(client, (list) => list.filter((rulebook) => rulebook.id !== deleted.id));
+    answer();
+
+    expect(await settledList(client)).toEqual([kept, uploaded]);
   });
 });
 
