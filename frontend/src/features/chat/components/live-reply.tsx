@@ -1,4 +1,5 @@
 import { CircleAlert, Search } from "lucide-react";
+import type { Citation } from "@/api/types";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { AssistantMessage } from "@/features/chat/components/chat-message";
 import { lookupText } from "@/features/chat/utils/lookups";
@@ -7,9 +8,16 @@ import type { Reply } from "@/features/chat/utils/reply";
 /**
  * A reply as it's written: the lookups the agent makes until the answer's text starts, "Thinking…"
  * until anything else shows, the answer so far, and why it failed if it did. A question it stops on
- * is shown by the chat, after it.
+ * is shown by the chat, after it. Its citations open its own excerpts, then `earlierCitations`, the
+ * excerpts of the chat's saved messages.
  */
-export function LiveReply({ reply }: { reply: Reply }) {
+export function LiveReply({
+  reply,
+  earlierCitations,
+}: {
+  reply: Reply;
+  earlierCitations: Citation[];
+}) {
   const thinking =
     reply.status === "streaming" &&
     !reply.text &&
@@ -34,7 +42,7 @@ export function LiveReply({ reply }: { reply: Reply }) {
       )}
       <AssistantMessage
         text={reply.text}
-        citations={reply.citations}
+        citations={[...reply.citations, ...earlierCitations]}
         webSources={reply.webSources}
         recommendations={reply.recommendations}
       />

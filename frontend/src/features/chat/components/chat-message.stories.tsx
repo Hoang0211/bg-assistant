@@ -8,7 +8,7 @@ const [robber, recommendation] = conversationDetails;
 const meta = {
   title: "Chat/Components/ChatMessage",
   component: ChatMessage,
-  args: { message: robber.messages[0] },
+  args: { message: robber.messages[0], citations: [] },
 } satisfies Meta<typeof ChatMessage>;
 
 export default meta;
@@ -23,7 +23,7 @@ export const User: Story = {
 
 /** A rules answer, its citation a link to the rulebook's page. */
 export const RulesAnswer: Story = {
-  args: { message: robber.messages[1] },
+  args: { message: robber.messages[1], citations: robber.messages[1].citations },
   async play({ canvas }) {
     await expect(canvas.getByRole("link", { name: "[Catan p. 8]" })).toBeVisible();
   },

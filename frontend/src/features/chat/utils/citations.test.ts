@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Citation } from "@/api/types";
-import { linkCitations } from "@/features/chat/utils/citations";
+import type { Citation, HistoryMessage } from "@/api/types";
+import { citableExcerpts, linkCitations } from "@/features/chat/utils/citations";
 
 function excerpt(
   gameName: string,
@@ -42,6 +42,18 @@ describe("linkCitations", () => {
       "See [\\[Catan pp. 8-9\\]](/rulebooks/1?page=8).",
     ],
     [
+      "links a range of one page as that page",
+      "See [Catan pp. 8–8].",
+      [catan],
+      "See [\\[Catan p. 8\\]](/rulebooks/1?page=8).",
+    ],
+    [
+      "links to the first excerpt that holds the page",
+      "See [Catan p. 9].",
+      [catan, excerpt("Catan", 3, 9, 9)],
+      "See [\\[Catan p. 9\\]](/rulebooks/1?page=9).",
+    ],
+    [
       "links to the named game's excerpt when two hold the page",
       "Ships [Catan: Seafarers p. 8].",
       [catan, seafarers],
@@ -66,8 +78,42 @@ describe("linkCitations", () => {
       "See [Catan p. 7].",
     ],
     ["leaves a game no excerpt is from as text", "See [Azul p. 8].", [catan], "See [Azul p. 8]."],
+    [
+      "leaves a range of one page no excerpt holds as text, as that page",
+      "See [Azul pp. 8-8].",
+      [catan],
+      "See [Azul p. 8].",
+    ],
     ["leaves other brackets alone", "Pick [one] of them.", [catan], "Pick [one] of them."],
   ])("%s", (_, text, citations, expected) => {
     expect(linkCitations(text, citations)).toBe(expected);
+  });
+});
+
+describe("citableExcerpts", () => {
+  function message(role: HistoryMessage["role"], citations: Citation[] = []): HistoryMessage {
+    return { role, text: "", citations, web_sources: [] };
+  }
+
+  it("gives each message its own excerpts, then those of the messages before it, the latest first", () => {
+    const later = excerpt("Catan", 1, 12, 12);
+
+    expect(
+      citableExcerpts([
+        message("user"),
+        message("assistant", [catan]),
+        message("user"),
+        message("assistant", [later, seafarers]),
+        message("user"),
+        message("assistant"),
+      ]),
+    ).toEqual([
+      [],
+      [catan],
+      [catan],
+      [later, seafarers, catan],
+      [later, seafarers, catan],
+      [later, seafarers, catan],
+    ]);
   });
 });

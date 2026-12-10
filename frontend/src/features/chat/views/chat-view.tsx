@@ -20,6 +20,7 @@ import { MessageForm } from "@/features/chat/components/message-form";
 import { ScopeSelector } from "@/features/chat/components/scope-selector";
 import { useFollowEnd } from "@/features/chat/hooks/use-follow-end";
 import { useReplyStream } from "@/features/chat/hooks/use-reply-stream";
+import { citableExcerpts } from "@/features/chat/utils/citations";
 
 /** A message on its way: its text, and how many saved messages were shown when it was sent. */
 interface Sending {
@@ -89,6 +90,7 @@ function Chat({ detail }: { detail: ConversationDetail | null }) {
   const busy = sending !== null;
   const scope = detail ?? newScope;
   const messages = detail?.messages.slice(0, sending?.shown) ?? [];
+  const citable = citableExcerpts(messages);
   const question = detail?.question ?? null;
 
   return (
@@ -112,7 +114,7 @@ function Chat({ detail }: { detail: ConversationDetail | null }) {
           </p>
         )}
         {messages.map((message, index) => (
-          <ChatMessage key={index} message={message} />
+          <ChatMessage key={index} message={message} citations={citable[index]} />
         ))}
         {question &&
           (busy ? (
@@ -126,7 +128,7 @@ function Chat({ detail }: { detail: ConversationDetail | null }) {
             />
           ))}
         {sending && <UserMessage text={sending.text} />}
-        {reply && <LiveReply reply={reply} />}
+        {reply && <LiveReply reply={reply} earlierCitations={citable.at(-1) ?? []} />}
         {reply?.question && (
           <ChatQuestion question={reply.question} disabled onAnswer={() => undefined} />
         )}

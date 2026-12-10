@@ -9,7 +9,7 @@ const answer = conversationDetails[0].messages[1];
 const meta = {
   title: "Chat/Components/LiveReply",
   component: LiveReply,
-  args: { reply: EMPTY_REPLY },
+  args: { reply: EMPTY_REPLY, earlierCitations: [] },
 } satisfies Meta<typeof LiveReply>;
 
 export default meta;

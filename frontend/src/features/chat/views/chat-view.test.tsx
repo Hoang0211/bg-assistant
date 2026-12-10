@@ -18,6 +18,13 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
 const ROBBER = 3;
 const WAITING = 1;
 
+// An answer with no search of its own, citing a page chat 3's first answer found.
+const FOLLOW_UP = "The player who rolled the 7 moves it [Catan p. 8].";
+
+function hrefsOf(name: string) {
+  return screen.getAllByRole("link", { name }).map((link) => link.getAttribute("href"));
+}
+
 function renderView(view: React.ReactNode) {
   render(<QueryClientProvider client={createTestQueryClient()}>{view}</QueryClientProvider>);
 }
@@ -109,6 +116,53 @@ describe("ChatView", () => {
     );
     expect(screen.getByRole("link", { name: "Catan FAQ" })).toBeInTheDocument();
     expect(await gameSelect()).toHaveValue("1");
+  });
+
+  it("links a saved answer's citation to an earlier answer's excerpt", async () => {
+    const detail = conversationDetails[0];
+    server.use(
+      http.get(url("/chat/:conversationId"), () =>
+        HttpResponse.json<ConversationDetail>({
+          ...detail,
+          messages: [
+            ...detail.messages,
+            { role: "user", text: "Who moves it?", citations: [], web_sources: [] },
+            { role: "assistant", text: FOLLOW_UP, citations: [], web_sources: [] },
+          ],
+        }),
+      ),
+    );
+    renderView(<ChatView conversationId={ROBBER} />);
+
+    await screen.findByText("Who moves it?");
+
+    expect(hrefsOf("[Catan p. 8]")).toEqual(["/rulebooks/1?page=8", "/rulebooks/1?page=8"]);
+  });
+
+  it("links the reply's citations to the saved answers' excerpts while it's written", async () => {
+    // A reply with no search of its own, still being written.
+    server.use(
+      http.post(
+        url("/chat/:conversationId/messages"),
+        () =>
+          new HttpResponse(
+            new ReadableStream({
+              start(controller) {
+                const event = { type: "token", text: FOLLOW_UP };
+                controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`));
+              },
+            }),
+            { headers: { "Content-Type": "text/event-stream" } },
+          ),
+      ),
+    );
+    renderView(<ChatView conversationId={ROBBER} />);
+    await gameSelect();
+
+    send("Who moves it?");
+
+    await screen.findByText(/The player who rolled/);
+    expect(hrefsOf("[Catan p. 8]")).toEqual(["/rulebooks/1?page=8", "/rulebooks/1?page=8"]);
   });
 
   it("turns Send and the game off while a reply is written, then shows the chat saved", async () => {

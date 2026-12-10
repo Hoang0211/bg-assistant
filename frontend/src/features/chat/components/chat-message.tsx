@@ -35,14 +35,23 @@ export function AssistantMessage({
   );
 }
 
-/** One message of a saved conversation. */
-export function ChatMessage({ message }: { message: HistoryMessage }) {
+/**
+ * One message of a saved conversation. `citations` are the excerpts its citations may open, its own
+ * and earlier answers' (see `citableExcerpts`).
+ */
+export function ChatMessage({
+  message,
+  citations,
+}: {
+  message: HistoryMessage;
+  citations: Citation[];
+}) {
   return message.role === "user" ? (
     <UserMessage text={message.text} />
   ) : (
     <AssistantMessage
       text={message.text}
-      citations={message.citations}
+      citations={citations}
       webSources={message.web_sources}
       recommendations={message.recommendations}
     />

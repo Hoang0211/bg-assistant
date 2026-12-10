@@ -1,11 +1,22 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import type { GameCard } from "@/api/types";
+import type { Citation, GameCard } from "@/api/types";
 import { LiveReply } from "@/features/chat/components/live-reply";
 import { EMPTY_REPLY, type Reply } from "@/features/chat/utils/reply";
 
-function renderReply(fields: Partial<Reply>) {
-  render(<LiveReply reply={{ ...EMPTY_REPLY, ...fields }} />);
+function renderReply(fields: Partial<Reply>, earlierCitations: Citation[] = []) {
+  render(<LiveReply reply={{ ...EMPTY_REPLY, ...fields }} earlierCitations={earlierCitations} />);
+}
+
+function excerpt(rulebookId: number, page: number): Citation {
+  return {
+    chunk_id: rulebookId * 100 + page,
+    rulebook_id: rulebookId,
+    game_name: "Catan",
+    section_path: "Robber",
+    page_start: page,
+    page_end: page,
+  };
 }
 
 const azul = { id: 3, name: "Azul", genres: [] } as unknown as GameCard;
@@ -45,6 +56,20 @@ describe("LiveReply", () => {
     renderReply({ lookups: [{ name: "find_games", args: { query: "catan" } }], ...fields });
 
     expect(screen.queryByRole("list", { name: "Lookups" }) !== null).toBe(shown);
+  });
+
+  it("links its citations to its own excerpts first, then the earlier ones", () => {
+    renderReply({ text: "[Catan p. 8] and [Catan p. 12]", citations: [excerpt(1, 8)] }, [
+      excerpt(2, 8),
+      excerpt(2, 12),
+    ]);
+
+    expect(
+      screen.getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")]),
+    ).toEqual([
+      ["[Catan p. 8]", "/rulebooks/1?page=8"],
+      ["[Catan p. 12]", "/rulebooks/2?page=12"],
+    ]);
   });
 
   it("shows why it failed", () => {
