@@ -19,11 +19,12 @@ export const NoGame: Story = {
   },
 };
 
-/** A game with expansions, one of them in play. */
+/** A game with expansions, one of them in play, and the hint that none means the base game only. */
 export const WithExpansions: Story = {
   args: { scope: { game_id: 1, expansion_ids: [2] } },
   async play({ canvas }) {
     await expect(await canvas.findByRole("checkbox", { name: "Catan: Seafarers" })).toBeChecked();
+    await expect(canvas.getByText(/With none ticked/)).toBeVisible();
   },
 };
 
@@ -35,13 +36,11 @@ export const Disabled: Story = {
   },
 };
 
-/** A change the backend refused. */
+/** A change the backend refused: a game deleted, in another tab, since the list loaded. */
 export const Refused: Story = {
-  args: {
-    error: "the conversation is waiting on a question: answer it before changing the game",
-  },
+  args: { error: "game 4 does not exist" },
   async play({ canvas }) {
-    await expect(canvas.getByRole("alert")).toHaveTextContent("answer it before changing the game");
+    await expect(canvas.getByRole("alert")).toHaveTextContent("game 4 does not exist");
   },
 };
 

@@ -121,7 +121,7 @@ function Chat({ detail }: { detail: ConversationDetail | null }) {
           ) : (
             <ChatQuestion
               question={question}
-              disabled={busy}
+              disabled={false}
               onAnswer={(answer) => void send(answer)}
             />
           ))}

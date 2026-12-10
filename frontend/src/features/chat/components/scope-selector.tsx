@@ -12,7 +12,8 @@ import { gamesQuery } from "@/features/games/api/queries";
 /**
  * The game a chat's rules questions are about, and its expansions in play. The games offered are
  * those the backend accepts: base games, and expansions whose base game isn't in the library.
- * Choosing another game clears the expansions. `error` is a failed change's message.
+ * Choosing another game clears the expansions, and a hint under them says that none ticked means
+ * the base game only, since the assistant then doesn't ask. `error` is a failed change's message.
  */
 export function ScopeSelector({
   scope,
@@ -71,19 +72,27 @@ export function ScopeSelector({
         </NativeSelect>
       </div>
       {expansions.length > 0 && (
-        <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <legend className="float-left mr-2 text-sm font-medium">Expansions in play</legend>
-          {expansions.map((expansion) => (
-            <Label key={expansion.id} className="font-normal">
-              <Checkbox
-                checked={scope.expansion_ids.includes(expansion.id)}
-                disabled={disabled}
-                onCheckedChange={(checked) => setExpansion(expansion.id, checked)}
-              />
-              {expansion.name}
-            </Label>
-          ))}
-        </fieldset>
+        <>
+          <fieldset
+            className="flex flex-wrap items-center gap-x-4 gap-y-2"
+            aria-describedby={`${id}-expansions-hint`}
+          >
+            <legend className="float-left mr-2 text-sm font-medium">Expansions in play</legend>
+            {expansions.map((expansion) => (
+              <Label key={expansion.id} className="font-normal">
+                <Checkbox
+                  checked={scope.expansion_ids.includes(expansion.id)}
+                  disabled={disabled}
+                  onCheckedChange={(checked) => setExpansion(expansion.id, checked)}
+                />
+                {expansion.name}
+              </Label>
+            ))}
+          </fieldset>
+          <p id={`${id}-expansions-hint`} className="text-muted-foreground text-sm">
+            Tick the expansions you play with. With none ticked, answers cover the base game only.
+          </p>
+        </>
       )}
       {message && (
         <p id={`${id}-error`} role="alert" className="text-destructive text-sm">

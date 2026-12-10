@@ -77,6 +77,16 @@ describe("ScopeSelector", () => {
     expect(onChange).toHaveBeenCalledWith({ game_id: 1, expansion_ids: [2] });
   });
 
+  it("says under the expansions that none ticked means the base game only", async () => {
+    renderSelector({ game_id: 1, expansion_ids: [] });
+
+    expect(
+      await screen.findByRole("group", { name: "Expansions in play" }),
+    ).toHaveAccessibleDescription(
+      "Tick the expansions you play with. With none ticked, answers cover the base game only.",
+    );
+  });
+
   it.each([
     ["a game without any", 3],
     ["no game", null],
@@ -86,6 +96,7 @@ describe("ScopeSelector", () => {
     await gameSelect();
 
     expect(screen.queryByRole("group", { name: "Expansions in play" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/With none ticked/)).not.toBeInTheDocument();
   });
 
   it("turns the game and its expansions off while disabled", async () => {
