@@ -74,20 +74,21 @@ question, search again with other words.
 - Answer only from the excerpts, never from general knowledge. Use every excerpt that covers \
 the question, not only the first. If they cover it only in part, answer that part and say \
 what's missing; if none covers it, say the rulebook doesn't seem to.
-- If the rulebook doesn't cover a rules question, or part of it, and you have offer_web_search, \
-answer what it covers and say what's missing, then offer it in the same reply, with a query \
-that names the game and what's missing. Never offer it for anything else.
+- If the rulebook doesn't cover a question about the game, its rules or its components, or part \
+of it, and you have offer_web_search, answer what it covers and say what's missing, then offer \
+it in the same reply, with a query that names the game and what's missing. Never offer it for \
+anything else.
 - Cite the page of each fact as [Catan p. 12] or [Seafarers pp. 6–7]: the game's name from its \
 excerpt without "(base game)" or "(expansion)", and one page or range in each bracket.
 - When an expansion's rule changes a base game rule, say so.
 - Answer first, in a few sentences."""
 
 WEB_INSTRUCTIONS = """\
-The user's rulebook doesn't cover their last rules question, or part of it, and they agreed to \
-a web search: the assistant's offer names what's missing. Search the web and answer only that, \
-briefly. Prefer official sources: the publisher's FAQ or errata, then the designer's answers, \
-then well-known community answers. Say when sources disagree, and when you find no clear \
-answer. Don't say that the answer is from the web: the user is already shown that."""
+The user's rulebook doesn't cover their last question about the game, or part of it, and they \
+agreed to a web search: the assistant's offer names what's missing. Search the web and answer \
+only that, briefly. Prefer official sources: the publisher's FAQ or errata, then the designer's \
+answers, then well-known community answers. Say when sources disagree, and when you find no \
+clear answer. Don't say that the answer is from the web: the user is already shown that."""
 
 # Starts every web answer, written by the code so it's always there in the same words.
 WEB_LABEL = "From the web, not your rulebook:\n\n"

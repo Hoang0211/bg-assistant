@@ -253,8 +253,8 @@ class OfferWebSearchArgs(BaseModel):
 
 OFFER_WEB_SEARCH = Tool(
     "offer_web_search",
-    "Offer to search the web, only when the rulebook's excerpts don't answer a rules question, or "
-    "part of it, and you've told the user what's missing. The user decides; if they agree, the "
-    "web answer is written for you.",
+    "Offer to search the web, only when the rulebook's excerpts don't answer a question about the "
+    "game, its rules or its components, or part of it, and you've told the user what's missing. "
+    "The user decides; if they agree, the web answer is written for you.",
     OfferWebSearchArgs,
 )

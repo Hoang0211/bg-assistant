@@ -50,6 +50,12 @@
       "message": "Is there an official time limit for each turn in Splendor tournaments?",
       "game": "Splendor",
       "expect": "offer_web"
+    },
+    {
+      "id": "not-covered-components",
+      "message": "What size card sleeves do I need for the development cards?",
+      "game": "Splendor",
+      "expect": "offer_web"
     }
   ]
 }
