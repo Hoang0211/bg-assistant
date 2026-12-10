@@ -1,7 +1,7 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleAlert } from "lucide-react";
+import { noop, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowDown, CircleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -10,7 +10,7 @@ import { errorMessage } from "@/api/errors";
 import type { ChatScope, ConversationDetail } from "@/api/types";
 import { ErrorAlert } from "@/components/error-alert";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { conversationQuery, conversationsQuery } from "@/features/chat/api/queries";
 import { ChatMessage, UserMessage } from "@/features/chat/components/chat-message";
@@ -31,7 +31,9 @@ interface Sending {
 /**
  * A chat: its messages, the question it waits on, the game it's about and the box for the next
  * message. `detail` is null for a new chat, which is started when its first message is sent, with
- * the game chosen so far, then opened at its own URL once the reply ends.
+ * the game chosen so far, then opened at its own URL once the reply ends. It fills the window: the
+ * game stays at the top and the box at the bottom, and the messages scroll between them, following
+ * a reply as it's written unless the user scrolls up.
  *
  * While a reply is written, Send and the game are off: two replies at once would each start from
  * the same saved state, and the one saved last would drop the other's messages. While a question
@@ -45,7 +47,7 @@ function Chat({ detail }: { detail: ConversationDetail | null }) {
   const [sending, setSending] = useState<Sending | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [newScope, setNewScope] = useState<ChatScope>({ game_id: null, expansion_ids: [] });
-  useFollowEnd();
+  const { ref: messagesArea, atEnd, scrollToEnd } = useFollowEnd<HTMLElement>();
 
   const setScope = useMutation({
     mutationFn: ({ conversationId, scope }: { conversationId: number; scope: ChatScope }) =>
@@ -77,7 +79,8 @@ function Chat({ detail }: { detail: ConversationDetail | null }) {
     void queryClient.invalidateQueries({ queryKey: conversationsQuery().queryKey });
     if (detail === null) {
       // Loaded before going, so the chat's page opens with its messages.
-      await queryClient.prefetchQuery(conversationQuery(conversationId));
+      // A failure is left for the page, which loads it again and shows the error.
+      await queryClient.query(conversationQuery(conversationId)).catch(noop);
       router.replace(`/chat/${conversationId}`);
       return;
     }
@@ -94,7 +97,7 @@ function Chat({ detail }: { detail: ConversationDetail | null }) {
   const question = detail?.question ?? null;
 
   return (
-    <div className="flex min-h-full flex-col gap-6">
+    <div data-fill-window className="flex h-full flex-col gap-6">
       <ScopeSelector
         scope={{ game_id: scope.game_id ?? null, expansion_ids: scope.expansion_ids }}
         disabled={busy || question !== null || setScope.isPending}
@@ -106,47 +109,64 @@ function Chat({ detail }: { detail: ConversationDetail | null }) {
         error={setScope.isError ? errorMessage(setScope.error) : undefined}
       />
 
-      <div className="flex-1 space-y-6">
-        {detail === null && !busy && (
-          <p className="text-muted-foreground">
-            Ask a rules question about a game in your library, or get a recommendation for game
-            night. Choose a game above, or the assistant asks which one when it needs to.
-          </p>
-        )}
-        {messages.map((message, index) => (
-          <ChatMessage key={index} message={message} citations={citable[index]} />
-        ))}
-        {question &&
-          (busy ? (
-            // Being answered: the question stays, without its options.
-            <p>{question.question}</p>
-          ) : (
-            <ChatQuestion
-              question={question}
-              disabled={false}
-              onAnswer={(answer) => void send(answer)}
-            />
+      <div className="relative min-h-0 flex-1">
+        {/* Out to the column's edges, so its scrollbar sits on the column's border. */}
+        <section
+          ref={messagesArea}
+          aria-label="Messages"
+          tabIndex={0}
+          className="-mx-4 h-full space-y-6 overflow-y-auto px-4 sm:-mx-8 sm:px-8"
+        >
+          {detail === null && !busy && (
+            <p className="text-muted-foreground">
+              Ask a rules question about a game in your library, or get a recommendation for game
+              night. Choose a game above, or the assistant asks which one when it needs to.
+            </p>
+          )}
+          {messages.map((message, index) => (
+            <ChatMessage key={index} message={message} citations={citable[index]} />
           ))}
-        {sending && <UserMessage text={sending.text} />}
-        {reply && <LiveReply reply={reply} earlierCitations={citable.at(-1) ?? []} />}
-        {reply?.question && (
-          <ChatQuestion question={reply.question} disabled onAnswer={() => undefined} />
-        )}
-        {failure && (
-          <Alert variant="destructive">
-            <CircleAlert aria-hidden="true" />
-            <AlertDescription>{failure}</AlertDescription>
-          </Alert>
+          {question &&
+            (busy ? (
+              // Being answered: the question stays, without its options.
+              <p>{question.question}</p>
+            ) : (
+              <ChatQuestion
+                question={question}
+                disabled={false}
+                onAnswer={(answer) => void send(answer)}
+              />
+            ))}
+          {sending && <UserMessage text={sending.text} />}
+          {reply && <LiveReply reply={reply} earlierCitations={citable.at(-1) ?? []} />}
+          {reply?.question && (
+            <ChatQuestion question={reply.question} disabled onAnswer={() => undefined} />
+          )}
+          {failure && (
+            <Alert variant="destructive">
+              <CircleAlert aria-hidden="true" />
+              <AlertDescription>{failure}</AlertDescription>
+            </Alert>
+          )}
+        </section>
+        {!atEnd && (
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label="Scroll to the latest message"
+            className="absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full shadow-sm"
+            onClick={scrollToEnd}
+          >
+            <ArrowDown aria-hidden="true" />
+          </Button>
         )}
       </div>
 
-      <div className="bg-background sticky bottom-0 pb-4">
-        <MessageForm
-          disabled={busy}
-          placeholder={question ? "Answer the question, or ask something else" : "Ask a question"}
-          onSend={send}
-        />
-      </div>
+      <MessageForm
+        disabled={busy}
+        placeholder={question ? "Answer the question, or ask something else" : "Ask a question"}
+        onSend={send}
+      />
     </div>
   );
 }

@@ -17,12 +17,14 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="en"
       className={cn("h-full", "antialiased", geistMono.variable, "font-sans", geist.variable)}
     >
-      <body className="flex min-h-full flex-col">
+      {/* A page marked data-fill-window (the chat) gets exactly the window's height, so it
+          scrolls inside itself rather than the whole page scrolling. */}
+      <body className="flex min-h-full flex-col has-data-fill-window:h-full">
         <Providers>
           <SiteHeader />
           <HealthBanner />
           {/* Borders on each side mark the content column on wider screens. */}
-          <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:border-x sm:px-8">
+          <main className="mx-auto min-h-0 w-full max-w-5xl flex-1 px-4 py-8 sm:border-x sm:px-8">
             {children}
           </main>
         </Providers>

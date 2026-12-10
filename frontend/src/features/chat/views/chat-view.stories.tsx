@@ -12,6 +12,14 @@ const meta = {
   title: "Chat/Views/ChatView",
   component: ChatView,
   args: { conversationId: 3 },
+  // The chat fills the window in the app; here, a window-sized box.
+  decorators: [
+    (Story) => (
+      <div className="h-144">
+        <Story />
+      </div>
+    ),
+  ],
 } satisfies Meta<typeof ChatView>;
 
 export default meta;
@@ -32,6 +40,35 @@ export const RulesAndWebAnswers: Story = {
   async play({ canvas }) {
     await expect(await canvas.findByRole("link", { name: "[Catan p. 8]" })).toBeVisible();
     await expect(canvas.getByRole("link", { name: "Catan FAQ" })).toBeVisible();
+  },
+};
+
+/**
+ * Scrolled up in a chat taller than its window: a button to go back to the latest message, which
+ * goes away once there.
+ */
+export const ScrolledUp: Story = {
+  decorators: [
+    (Story) => (
+      <div className="h-72">
+        <Story />
+      </div>
+    ),
+  ],
+  async play({ canvas, userEvent }) {
+    await canvas.findByRole("link", { name: "[Catan p. 8]" });
+    const messages = canvas.getByRole("region", { name: "Messages" });
+    await expect(canvas.queryByRole("button", { name: "Scroll to the latest message" })).toBeNull();
+
+    messages.scrollTop = 0;
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Scroll to the latest message" }),
+    );
+
+    await waitFor(() =>
+      expect(canvas.queryByRole("button", { name: "Scroll to the latest message" })).toBeNull(),
+    );
+    await expect(messages.scrollTop + messages.clientHeight).toBeCloseTo(messages.scrollHeight, -1);
   },
 };
 
