@@ -25,7 +25,12 @@ export type ConversationDetail = Schemas["ConversationDetail"];
 export type ConversationUpdate = Schemas["ConversationUpdate"];
 export type ChatScope = Schemas["ChatScope"];
 export type MessageSend = Schemas["MessageSend"];
+export type HistoryMessage = Schemas["HistoryMessage"];
 export type Citation = Schemas["Citation"];
+export type WebPage = Schemas["WebPage"];
+export type RecommendationResult = Schemas["RecommendationResult"];
+/** A question a reply stopped on, with the options to answer it. */
+export type ChatQuestion = Schemas["ClarificationEvent"];
 
 /**
  * One server-sent event of a reply's stream. The schema can't type the stream's body (it's `unknown`

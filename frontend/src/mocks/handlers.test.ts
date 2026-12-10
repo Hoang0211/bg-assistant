@@ -4,8 +4,14 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { api, API_URL, ApiError, unwrap } from "@/api/client";
-import { chatHandlers } from "@/mocks/chat";
-import { replies, rulebookMarkdown } from "@/mocks/fixtures";
+import { chatHandlers, CREATED_ID } from "@/mocks/chat";
+import {
+  conversationDetails,
+  replies,
+  rulebookMarkdown,
+  savedReplies,
+  whichGame,
+} from "@/mocks/fixtures";
 import { gameHandlers } from "@/mocks/games";
 import { handlers } from "@/mocks/handlers";
 import { healthHandlers } from "@/mocks/health";
@@ -337,6 +343,40 @@ describe("chat", () => {
       .filter((block) => block.startsWith("data: "))
       .map((block) => JSON.parse(block.slice("data: ".length)));
     expect(events).toEqual(replies.rulesAnswer);
+  });
+
+  it("save a sent message and its reply in the savesReply variant, from the second load on", async () => {
+    server.use(
+      chatHandlers.get.savesReply("What happens on a 7?", savedReplies.rulesAnswer, whichGame),
+    );
+    const load = () =>
+      unwrap(api.GET("/api/chat/{conversation_id}", { params: { path: { conversation_id: 3 } } }));
+
+    const first = await load();
+    const second = await load();
+
+    expect(first).toEqual(conversationDetails[0]);
+    expect(second.messages.slice(first.messages.length)).toEqual([
+      { role: "user", text: "What happens on a 7?", citations: [], web_sources: [] },
+      ...savedReplies.rulesAnswer,
+    ]);
+    expect(second.question).toEqual(whichGame);
+  });
+
+  it("stream a reply to the conversation create.ok starts", async () => {
+    const { id } = await unwrap(
+      api.POST("/api/chat", { body: { message: "Hi", expansion_ids: [] } }),
+    );
+    const sent = await unwrap(
+      api.POST("/api/chat/{conversation_id}/messages", {
+        params: { path: { conversation_id: id } },
+        body: { text: "Hi" },
+        parseAs: "text",
+      }),
+    );
+
+    expect(id).toBe(CREATED_ID);
+    expect(sent).toContain('"type":"done"');
   });
 
   it("answer 404 before streaming to a conversation not in the fixtures", async () => {

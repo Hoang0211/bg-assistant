@@ -1,0 +1,190 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CircleAlert } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { api, ApiError, unwrap } from "@/api/client";
+import { errorMessage } from "@/api/errors";
+import type { ChatScope, ConversationDetail } from "@/api/types";
+import { ErrorAlert } from "@/components/error-alert";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { buttonVariants } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { conversationQuery, conversationsQuery } from "@/features/chat/api/queries";
+import { ChatMessage, UserMessage } from "@/features/chat/components/chat-message";
+import { ChatQuestion } from "@/features/chat/components/chat-question";
+import { LiveReply } from "@/features/chat/components/live-reply";
+import { MessageForm } from "@/features/chat/components/message-form";
+import { ScopeSelector } from "@/features/chat/components/scope-selector";
+import { useFollowEnd } from "@/features/chat/hooks/use-follow-end";
+import { useReplyStream } from "@/features/chat/hooks/use-reply-stream";
+
+/** A message on its way: its text, and how many saved messages were shown when it was sent. */
+interface Sending {
+  text: string;
+  shown: number;
+}
+
+/**
+ * A chat: its messages, the question it waits on, the game it's about and the box for the next
+ * message. `detail` is null for a new chat, which is started when its first message is sent, with
+ * the game chosen so far, then opened at its own URL once the reply ends.
+ *
+ * While a reply is written, Send and the game are off: two replies at once would each start from
+ * the same saved state, and the one saved last would drop the other's messages. While a question
+ * waits, the game is off too: the backend refuses the change then. Once the reply ends, the chat is
+ * fetched again, so its saved messages take the live reply's place; a failed reply leaves its error.
+ */
+function Chat({ detail }: { detail: ConversationDetail | null }) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const { reply, stream, clear } = useReplyStream();
+  const [sending, setSending] = useState<Sending | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [newScope, setNewScope] = useState<ChatScope>({ game_id: null, expansion_ids: [] });
+  useFollowEnd();
+
+  const setScope = useMutation({
+    mutationFn: ({ conversationId, scope }: { conversationId: number; scope: ChatScope }) =>
+      unwrap(
+        api.PATCH("/api/chat/{conversation_id}/scope", {
+          params: { path: { conversation_id: conversationId } },
+          body: scope,
+        }),
+      ),
+    onSuccess: (scope, { conversationId }) =>
+      queryClient.setQueryData(
+        conversationQuery(conversationId).queryKey,
+        (saved) => saved && { ...saved, ...scope },
+      ),
+  });
+
+  async function send(text: string) {
+    setFailure(null);
+    setScope.reset();
+    // A new chat is started with its first message, which titles it; a failure throws to the form.
+    const conversationId =
+      detail?.id ??
+      (await unwrap(api.POST("/api/chat", { body: { message: text, ...newScope } }))).id;
+    setSending({ text, shown: detail?.messages.length ?? 0 });
+    const ended = await stream(conversationId, text);
+    if (ended === null) {
+      return; // the chat was left
+    }
+    void queryClient.invalidateQueries({ queryKey: conversationsQuery().queryKey });
+    if (detail === null) {
+      // Loaded before going, so the chat's page opens with its messages.
+      await queryClient.prefetchQuery(conversationQuery(conversationId));
+      router.replace(`/chat/${conversationId}`);
+      return;
+    }
+    await queryClient.invalidateQueries({ queryKey: conversationQuery(conversationId).queryKey });
+    setFailure(ended.status === "failed" ? ended.error : null);
+    setSending(null);
+    clear();
+  }
+
+  const busy = sending !== null;
+  const scope = detail ?? newScope;
+  const messages = detail?.messages.slice(0, sending?.shown) ?? [];
+  const question = detail?.question ?? null;
+
+  return (
+    <div className="flex min-h-full flex-col gap-6">
+      <ScopeSelector
+        scope={{ game_id: scope.game_id ?? null, expansion_ids: scope.expansion_ids }}
+        disabled={busy || question !== null || setScope.isPending}
+        onChange={(changed) =>
+          detail
+            ? setScope.mutate({ conversationId: detail.id, scope: changed })
+            : setNewScope(changed)
+        }
+        error={setScope.isError ? errorMessage(setScope.error) : undefined}
+      />
+
+      <div className="flex-1 space-y-6">
+        {detail === null && !busy && (
+          <p className="text-muted-foreground">
+            Ask a rules question about a game in your library, or get a recommendation for game
+            night. Choose a game above, or the assistant asks which one when it needs to.
+          </p>
+        )}
+        {messages.map((message, index) => (
+          <ChatMessage key={index} message={message} />
+        ))}
+        {question &&
+          (busy ? (
+            // Being answered: the question stays, without its options.
+            <p>{question.question}</p>
+          ) : (
+            <ChatQuestion
+              question={question}
+              disabled={busy}
+              onAnswer={(answer) => void send(answer)}
+            />
+          ))}
+        {sending && <UserMessage text={sending.text} />}
+        {reply && <LiveReply reply={reply} />}
+        {reply?.question && (
+          <ChatQuestion question={reply.question} disabled onAnswer={() => undefined} />
+        )}
+        {failure && (
+          <Alert variant="destructive">
+            <CircleAlert aria-hidden="true" />
+            <AlertDescription>{failure}</AlertDescription>
+          </Alert>
+        )}
+      </div>
+
+      <div className="bg-background sticky bottom-0 pb-4">
+        <MessageForm
+          disabled={busy}
+          placeholder={question ? "Answer the question, or ask something else" : "Ask a question"}
+          onSend={send}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** A new chat, started when its first message is sent. */
+export function NewChatView() {
+  return <Chat detail={null} />;
+}
+
+/** A saved chat's page, loaded by its id. */
+export function ChatView({ conversationId }: { conversationId: number }) {
+  const conversation = useQuery(conversationQuery(conversationId));
+
+  if (conversation.isPending) {
+    return (
+      <div role="status" aria-label="Loading the chat" className="space-y-3">
+        <Skeleton className="h-8 w-1/3" />
+        <Skeleton className="h-24 w-full" />
+      </div>
+    );
+  }
+  if (conversation.isLoadingError) {
+    if (conversation.error instanceof ApiError && conversation.error.status === 404) {
+      return (
+        <div className="rounded-xl border border-dashed p-8 text-center">
+          <p className="font-medium">This chat doesn&apos;t exist</p>
+          <p className="text-muted-foreground mt-1 text-sm">It may have been deleted.</p>
+          <Link href="/" className={buttonVariants({ variant: "outline", className: "mt-4" })}>
+            Start a new chat
+          </Link>
+        </div>
+      );
+    }
+    return (
+      <ErrorAlert
+        title="Couldn't load this chat"
+        error={conversation.error}
+        onRetry={() => void conversation.refetch()}
+      />
+    );
+  }
+  return <Chat detail={conversation.data} />;
+}

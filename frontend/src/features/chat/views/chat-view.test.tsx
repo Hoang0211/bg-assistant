@@ -1,0 +1,246 @@
+import { QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ChatScope, ConversationCreate, ConversationDetail, MessageSend } from "@/api/types";
+import { conversationQuery } from "@/features/chat/api/queries";
+import { ChatView, NewChatView } from "@/features/chat/views/chat-view";
+import { createTestQueryClient } from "@/lib/query-client";
+import { chatHandlers } from "@/mocks/chat";
+import { conversationDetails, whichGame } from "@/mocks/fixtures";
+import { url } from "@/mocks/responses";
+import { server } from "@/mocks/server";
+
+const { replace } = vi.hoisted(() => ({ replace: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
+
+// The fixtures' chats: 3 has a rules answer and a web answer, 1 waits on `whichGame`.
+const ROBBER = 3;
+const WAITING = 1;
+
+function renderView(view: React.ReactNode) {
+  render(<QueryClientProvider client={createTestQueryClient()}>{view}</QueryClientProvider>);
+}
+
+/** The body of each request to `path` with this method, as the backend gets them. */
+function bodiesTo<Body>(method: string, path: string) {
+  const bodies: Body[] = [];
+  server.events.on("request:start", ({ request }) => {
+    if (request.method === method && new URL(request.url).pathname === `/api${path}`) {
+      void request
+        .clone()
+        .json()
+        .then((body: Body) => bodies.push(body));
+    }
+  });
+  return bodies;
+}
+
+/** How many times the chat has been asked for. */
+function loadsOf(conversationId: number) {
+  const loads = { count: 0 };
+  server.events.on("request:start", ({ request }) => {
+    if (
+      request.method === "GET" &&
+      new URL(request.url).pathname === `/api/chat/${conversationId}`
+    ) {
+      loads.count += 1;
+    }
+  });
+  return loads;
+}
+
+function send(text: string) {
+  fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: text } });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+}
+
+async function gameSelect() {
+  const select = await screen.findByRole("combobox", { name: "Game" });
+  await within(select).findByRole("option", { name: "Catan" });
+  return select;
+}
+
+beforeEach(() => {
+  replace.mockReset();
+});
+
+afterEach(() => {
+  server.events.removeAllListeners();
+});
+
+describe("NewChatView", () => {
+  it("starts the chat with its first message and game, then opens it once the reply ends", async () => {
+    server.use(chatHandlers.send.clarification);
+    const created = bodiesTo<ConversationCreate>("POST", "/chat");
+    const sent = bodiesTo<MessageSend>("POST", "/chat/100/messages");
+    renderView(<NewChatView />);
+
+    fireEvent.change(await gameSelect(), { target: { value: "1" } });
+    send("How do I set up?");
+
+    expect(await screen.findByText("How do I set up?")).toBeInTheDocument();
+    expect(await screen.findByText(whichGame.question)).toBeInTheDocument();
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/chat/100"));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(created).toEqual([{ message: "How do I set up?", game_id: 1, expansion_ids: [] }]);
+    expect(sent).toEqual([{ text: "How do I set up?" }]);
+  });
+
+  it("puts the message back with the reason when the chat can't be started", async () => {
+    server.use(chatHandlers.create.ruleViolation);
+    renderView(<NewChatView />);
+
+    send("How do I set up?");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("game 99 does not exist");
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue("How do I set up?");
+    expect(replace).not.toHaveBeenCalled();
+  });
+});
+
+describe("ChatView", () => {
+  it("shows the saved messages, with their citations and sources, and the chat's game", async () => {
+    renderView(<ChatView conversationId={ROBBER} />);
+
+    expect(await screen.findByRole("link", { name: "[Catan p. 8]" })).toHaveAttribute(
+      "href",
+      "/rulebooks/1?page=8",
+    );
+    expect(screen.getByRole("link", { name: "Catan FAQ" })).toBeInTheDocument();
+    expect(await gameSelect()).toHaveValue("1");
+  });
+
+  it("turns Send and the game off while a reply is written, then shows the chat saved", async () => {
+    // A short reply: a question.
+    server.use(chatHandlers.send.clarification);
+    const loads = loadsOf(ROBBER);
+    renderView(<ChatView conversationId={ROBBER} />);
+    const select = await gameSelect();
+
+    send("And on a 2?");
+
+    expect(await screen.findByText("And on a 2?")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    expect(select).toBeDisabled();
+    // The mock saves nothing, so the chat fetched again no longer has the message.
+    await waitFor(() => expect(screen.queryByText("And on a 2?")).not.toBeInTheDocument());
+    expect(loads.count).toBe(2);
+    expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+    expect(select).toBeEnabled();
+  });
+
+  it("shows the messages it had when a message was sent until its reply ends", async () => {
+    server.use(chatHandlers.send.loading);
+    const client = createTestQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <ChatView conversationId={ROBBER} />
+      </QueryClientProvider>,
+    );
+    await gameSelect();
+    send("And on a 2?");
+    await screen.findByText("And on a 2?");
+    // The chat fetched again while the reply is written, with the message, an answer and a game saved.
+    const detail = conversationDetails[0];
+    server.use(
+      http.get(url("/chat/:conversationId"), () =>
+        HttpResponse.json<ConversationDetail>({
+          ...detail,
+          game_id: 3,
+          messages: [
+            ...detail.messages,
+            { role: "user", text: "And on a 2?", citations: [], web_sources: [] },
+            { role: "assistant", text: "Nothing happens.", citations: [], web_sources: [] },
+          ],
+        }),
+      ),
+    );
+
+    await client.refetchQueries({ queryKey: conversationQuery(ROBBER).queryKey });
+
+    // The game it now has shows that the chat fetched again is on screen.
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Game" })).toHaveValue("3"));
+
+    expect(screen.getAllByText("And on a 2?")).toHaveLength(1);
+    expect(screen.queryByText("Nothing happens.")).not.toBeInTheDocument();
+  });
+
+  it("keeps a failed reply's error once the chat is fetched again", async () => {
+    server.use(chatHandlers.send.error);
+    renderView(<ChatView conversationId={ROBBER} />);
+    await gameSelect();
+
+    send("And on a 2?");
+
+    expect(await screen.findByText("And on a 2?")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("And on a 2?")).not.toBeInTheDocument());
+    expect(screen.getByRole("alert")).toHaveTextContent("Something went wrong. Try again.");
+  });
+
+  it("answers the waiting question with an option, keeping the question while it's answered", async () => {
+    server.use(chatHandlers.send.loading);
+    const sent = bodiesTo<MessageSend>("POST", `/chat/${WAITING}/messages`);
+    renderView(<ChatView conversationId={WAITING} />);
+    expect(await gameSelect()).toBeDisabled();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Azul" }));
+
+    await waitFor(() => expect(sent).toEqual([{ text: "Azul" }]));
+    expect(screen.getByText(whichGame.question)).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Quick answers" })).not.toBeInTheDocument();
+  });
+
+  it("saves a new game for the chat, with the game off until it's saved", async () => {
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const saved: ChatScope[] = [];
+    server.use(
+      http.patch<never, ChatScope>(url("/chat/:conversationId/scope"), async ({ request }) => {
+        saved.push(await request.json());
+        await answered;
+        return HttpResponse.json<ChatScope>(saved[0]);
+      }),
+    );
+    renderView(<ChatView conversationId={ROBBER} />);
+    const select = await gameSelect();
+
+    fireEvent.change(select, { target: { value: "3" } });
+
+    await waitFor(() => expect(select).toBeDisabled());
+    answer();
+    await waitFor(() => expect(select).toHaveValue("3"));
+    expect(select).toBeEnabled();
+    expect(saved).toEqual([{ game_id: 3, expansion_ids: [] }]);
+  });
+
+  it("shows why a new game was refused", async () => {
+    server.use(chatHandlers.setScope.waitingOnQuestion);
+    renderView(<ChatView conversationId={ROBBER} />);
+
+    fireEvent.change(await gameSelect(), { target: { value: "3" } });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "answer it before changing the game",
+    );
+    expect(screen.getByRole("combobox", { name: "Game" })).toHaveValue("1");
+  });
+
+  it("says a chat that doesn't exist may have been deleted", async () => {
+    server.use(chatHandlers.get.notFound);
+    renderView(<ChatView conversationId={99} />);
+
+    expect(await screen.findByText("This chat doesn't exist")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Start a new chat" })).toHaveAttribute("href", "/");
+  });
+
+  it("offers to try again when the chat couldn't load", async () => {
+    server.use(http.get(url("/chat/:conversationId"), () => HttpResponse.error()));
+    renderView(<ChatView conversationId={ROBBER} />);
+
+    expect(await screen.findByText("Couldn't load this chat")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+});
