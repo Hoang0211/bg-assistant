@@ -219,7 +219,7 @@ def format_recommendations(result: RecommendationResult) -> str:
 
 
 def format_scope(game: Game, expansions: list[Game]) -> str:
-    """The note that tells the rules agent which game the chat is about, with each id."""
+    """The note that tells a model which game the chat is about, with each id."""
     in_play = "no expansions"
     if expansions:
         in_play = "the expansions " + ", ".join(f"{e.name} (id {e.id})" for e in expansions)
