@@ -12,6 +12,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
+from app.db.limits import fits_integer
 from app.db.models import Chunk, Game, Rulebook, RulebookStatus
 from app.ingestion.embedder import Embedder
 from app.llm.base import Tool
@@ -183,7 +184,9 @@ async def _scope_problem(
 
     The message goes back to the agent, which can fix its call, instead of stopping the chat.
     """
-    game = await session.get(Game, game_id)
+    # The LLM writes the ids, which can be any number: one past Postgres's `integer` can't be
+    # any game's, and the database would refuse to look it up.
+    game = await session.get(Game, game_id) if fits_integer(game_id) else None
     if game is None:
         return f"There's no game {game_id} in the library. Call find_games for the ids."
     if game.base_game_id is not None:
@@ -191,9 +194,10 @@ async def _scope_problem(
             f"{game.name} is an expansion of game {game.base_game_id}: pass that as game_id, "
             f"and {game.id} in expansion_ids."
         )
+    possible = [expansion_id for expansion_id in expansion_ids if fits_integer(expansion_id)]
     found = set(
         await session.scalars(
-            select(Game.id).where(Game.id.in_(expansion_ids), Game.base_game_id == game_id)
+            select(Game.id).where(Game.id.in_(possible), Game.base_game_id == game_id)
         )
     )
     if wrong := sorted(set(expansion_ids) - found):

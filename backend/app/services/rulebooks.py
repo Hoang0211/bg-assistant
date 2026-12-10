@@ -3,12 +3,19 @@ import hashlib
 from pathlib import Path
 
 from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
+from app.db.limits import fits_integer
 from app.db.models import Game, Rulebook, RulebookStatus
 from app.errors import NotFoundError, RuleViolationError, TooLargeError
-from app.ingestion.markdown_elements import has_every_page
+from app.ingestion.markdown_elements import (
+    has_every_page,
+    resume_point,
+    with_every_page,
+    without_unread_end,
+)
 from app.ingestion.pdf_info import read_page_count
 from app.schemas.rulebooks import RulebookUpdate
 from app.storage import remove_files, write_file
@@ -35,20 +42,11 @@ class RulebookQueuedError(RuleViolationError):
 
 
 class InvalidMarkdownError(RuleViolationError):
-    """Raised when Markdown can't be saved as a rulebook's: it lacks a page line, or the rulebook
-    has no whole Markdown to edit yet."""
+    """Raised when Markdown can't be saved as a rulebook's: it lacks a page line."""
 
 
-async def add_rulebook(
-    session: AsyncSession, game: Game, filename: str, data: bytes, upload_dir: Path
-) -> Rulebook:
-    """Store a PDF as one of the game's rulebooks; nothing is kept if any step fails."""
-    max_upload_mb = get_settings().max_upload_mb
-    if len(data) > max_upload_mb * 1024 * 1024:
-        raise RulebookTooLargeError(f"the PDF is over {max_upload_mb} MB")
-
-    sha256 = hashlib.sha256(data).hexdigest()
-
+async def _raise_if_stored(session: AsyncSession, sha256: str) -> None:
+    """Raise DuplicateRulebookError, naming the rulebook and its game, if this PDF is stored."""
     existing = (
         await session.execute(
             select(Rulebook, Game.name)
@@ -66,6 +64,18 @@ async def add_rulebook(
                 "name": game_name,
             },
         )
+
+
+async def add_rulebook(
+    session: AsyncSession, game: Game, filename: str, data: bytes, upload_dir: Path
+) -> Rulebook:
+    """Store a PDF as one of the game's rulebooks; nothing is kept if any step fails."""
+    max_upload_mb = get_settings().max_upload_mb
+    if len(data) > max_upload_mb * 1024 * 1024:
+        raise RulebookTooLargeError(f"the PDF is over {max_upload_mb} MB")
+
+    sha256 = hashlib.sha256(data).hexdigest()
+    await _raise_if_stored(session, sha256)
 
     page_count = read_page_count(data)
 
@@ -85,6 +95,13 @@ async def add_rulebook(
     try:
         session.add(rulebook)
         await session.commit()
+    except IntegrityError:
+        # The same PDF uploaded twice at once: both passed the check above, and the other was
+        # saved first. The file is that rulebook's now, so it stays.
+        await session.rollback()
+        await _raise_if_stored(session, sha256)
+        await asyncio.to_thread(path.unlink, missing_ok=True)
+        raise
     except Exception:
         await asyncio.to_thread(path.unlink, missing_ok=True)
         raise
@@ -93,7 +110,7 @@ async def add_rulebook(
 
 async def get_rulebook(session: AsyncSession, rulebook_id: int) -> Rulebook:
     """Return the rulebook with its id, or raise RulebookNotFoundError."""
-    rulebook = await session.get(Rulebook, rulebook_id)
+    rulebook = await session.get(Rulebook, rulebook_id) if fits_integer(rulebook_id) else None
     if rulebook is None:
         raise RulebookNotFoundError(f"rulebook {rulebook_id} does not exist")
     return rulebook
@@ -140,29 +157,47 @@ async def delete_rulebook(session: AsyncSession, rulebook: Rulebook, upload_dir:
     await remove_files(upload_dir, [storage_path])
 
 
-def whole_markdown(rulebook: Rulebook) -> str | None:
-    """The rulebook's Markdown if it has every page; a parse stopped partway leaves none to show."""
+def first_unread_page(rulebook: Rulebook) -> int | None:
+    """The first page a failed rulebook's parse never read, where Retry goes on from, or None
+    when every page was read or the rulebook isn't failed."""
+    if rulebook.status != RulebookStatus.FAILED:
+        return None
+    _, done = resume_point(rulebook.markdown, rulebook.page_count)
+    return done + 1 if done < rulebook.page_count else None
+
+
+def markdown_to_edit(rulebook: Rulebook) -> str | None:
+    """The rulebook's Markdown to read and correct, or None while a parse is still to come.
+
+    A failed rulebook whose parse never finished, such as one with a page the model can't read,
+    gets the pages it has and an empty line for each page left, so the rest can be typed in.
+    """
     markdown = rulebook.markdown
-    return markdown if markdown and has_every_page(markdown, rulebook.page_count) else None
+    if markdown and has_every_page(markdown, rulebook.page_count):
+        return markdown
+    if first_unread_page(rulebook) is not None:
+        return with_every_page(markdown, rulebook.page_count)
+    return None
 
 
-async def _queue(
-    session: AsyncSession, rulebook: Rulebook, changes: dict[str, str | None]
+async def _update_unless_ingesting(
+    session: AsyncSession, rulebook: Rulebook, changes: dict[str, str | None], queue: bool = True
 ) -> Rulebook:
     # While it's queued or being ingested, a new job or new Markdown would race the one running.
-    # The status is checked in the same statement that sets it, so two requests at once can't
-    # both pass: the second waits for the first's row lock, then sees its status.
-    queued = await session.scalar(
+    # The status is checked in the same statement that writes the change, so two requests at once
+    # can't both pass: the second waits for the first's row lock, then sees its status.
+    status = {"status": RulebookStatus.UPLOADED, "error": None} if queue else {}
+    changed = await session.scalar(
         update(Rulebook)
         .where(
             Rulebook.id == rulebook.id,
             Rulebook.status.not_in([RulebookStatus.UPLOADED, RulebookStatus.PROCESSING]),
         )
-        .values(status=RulebookStatus.UPLOADED, error=None, **changes)
+        .values(**status, **changes)
         .returning(Rulebook.id)
         .execution_options(synchronize_session=False)
     )
-    if queued is None:
+    if changed is None:
         raise RulebookQueuedError("the rulebook is already queued or being ingested")
     await session.commit()
     await session.refresh(rulebook)
@@ -172,18 +207,28 @@ async def _queue(
 async def update_markdown(session: AsyncSession, rulebook: Rulebook, markdown: str) -> Rulebook:
     """Replace a rulebook's Markdown and mark it to be ingested from it, with no model call.
 
-    The caller queues it. The new Markdown must keep every page line, 1 to the page count in
-    order, because the chunks' page citations come from them.
+    The caller queues it if it was marked (its status is now uploaded). The new Markdown must
+    keep every page line, 1 to the page count in order, because the chunks' page citations come
+    from them.
+
+    A failed parse's pages it never read are kept for Retry when left empty at the end: only the
+    pages up to the last one typed in are stored, and if that leaves pages to read, the
+    rulebook stays failed and isn't queued, so a save never costs a model call.
     """
-    if whole_markdown(rulebook) is None:
-        raise InvalidMarkdownError("the rulebook has no Markdown to edit until its parse finishes")
     if not has_every_page(markdown, rulebook.page_count):
         raise InvalidMarkdownError(
             "the Markdown must keep one line for each page, from <!-- page 1 --> to "
             f"<!-- page {rulebook.page_count} -->, in order"
         )
 
-    return await _queue(session, rulebook, {"markdown": markdown})
+    unread_from = first_unread_page(rulebook)
+    if unread_from is not None:
+        markdown = without_unread_end(markdown, unread_from)
+        if not has_every_page(markdown, rulebook.page_count):
+            return await _update_unless_ingesting(
+                session, rulebook, {"markdown": markdown or None}, queue=False
+            )
+    return await _update_unless_ingesting(session, rulebook, {"markdown": markdown})
 
 
 async def queue_ingestion(session: AsyncSession, rulebook: Rulebook, reparse: bool) -> Rulebook:
@@ -192,4 +237,4 @@ async def queue_ingestion(session: AsyncSession, rulebook: Rulebook, reparse: bo
     Its stored Markdown is reused, or finished from its first missing page. With `reparse` it's
     dropped now, so every page is read again even if the backend restarts before the job runs.
     """
-    return await _queue(session, rulebook, {"markdown": None} if reparse else {})
+    return await _update_unless_ingesting(session, rulebook, {"markdown": None} if reparse else {})

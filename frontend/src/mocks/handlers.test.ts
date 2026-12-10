@@ -200,8 +200,10 @@ describe("rulebooks", () => {
   it.each([
     [1, 16],
     [3, 8],
+    // Failed on page 3: the pages left have empty lines.
+    [4, 8],
   ])(
-    "answer ready rulebook %i's Markdown with a line for each of its %i pages, in order",
+    "answer rulebook %i's Markdown with a line for each of its %i pages, in order",
     async (rulebookId, pageCount) => {
       const { markdown } = await markdownOf(rulebookId);
 
@@ -212,8 +214,8 @@ describe("rulebooks", () => {
     },
   );
 
-  it("answer null Markdown for a rulebook whose pages aren't all parsed", async () => {
-    expect(await markdownOf(2)).toEqual({ markdown: null });
+  it("answer null Markdown for a rulebook waiting to be parsed", async () => {
+    expect(await markdownOf(2)).toEqual({ markdown: null, unread_from: null });
   });
 
   it("answer a Markdown save and an ingest with the rulebook queued again", async () => {
@@ -242,10 +244,10 @@ describe("rulebooks", () => {
     );
   }
 
-  it("refuse a Markdown save for a rulebook not parsed yet, as the backend does", async () => {
-    await expect(saveMarkdown(4, "<!-- page 1 -->\n")).rejects.toMatchObject({
+  it("refuse a Markdown save for a rulebook already queued, as the backend does", async () => {
+    await expect(saveMarkdown(5, "<!-- page 1 -->\n<!-- page 2 -->\n")).rejects.toMatchObject({
       status: 422,
-      message: "the rulebook has no Markdown to edit until its parse finishes",
+      message: "the rulebook is already queued or being ingested",
     });
   });
 

@@ -31,8 +31,8 @@ export function gameRulebooksQuery(gameId: number) {
 }
 
 /**
- * A rulebook's Markdown, or null until every page is parsed. Its key is outside the lists', so
- * changing the lists leaves it alone.
+ * A rulebook's Markdown, or null until every page is parsed; a failed parse's has an empty line
+ * for each page left. Its key is outside the lists', so changing the lists leaves it alone.
  */
 export function rulebookMarkdownQuery(rulebookId: number) {
   return queryOptions({

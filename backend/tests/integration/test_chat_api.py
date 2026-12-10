@@ -156,13 +156,15 @@ async def test_get_conversation_returns_its_messages_and_the_question_it_waits_o
     assert (body["game_id"], body["expansion_ids"]) == (None, [])
 
 
+# Past each end of Postgres's `integer` too: an id no row can have.
+@pytest.mark.parametrize("conversation_id", [0, 2_147_483_648, -2_147_483_649])
 async def test_get_conversation_returns_404_for_a_missing_one(
-    api_client: AsyncClient, graph: ChatGraph
+    api_client: AsyncClient, graph: ChatGraph, conversation_id: int
 ) -> None:
-    response = await api_client.get("/api/chat/0")
+    response = await api_client.get(f"/api/chat/{conversation_id}")
 
     assert response.status_code == 404
-    assert response.json() == {"detail": "conversation 0 does not exist"}
+    assert response.json() == {"detail": f"conversation {conversation_id} does not exist"}
 
 
 async def test_rename_conversation_returns_it_with_its_new_title(

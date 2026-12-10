@@ -6,7 +6,7 @@ import type {
   RulebookUpdate,
 } from "@/api/types";
 import { firstWrongPage } from "@/features/rulebooks/utils/markdown";
-import { games, rulebookMarkdown, rulebooks } from "@/mocks/fixtures";
+import { games, rulebookMarkdown, rulebooks, rulebookUnreadFrom } from "@/mocks/fixtures";
 import { samplePdf } from "@/mocks/pdf";
 import {
   invalidBody,
@@ -33,7 +33,6 @@ function rulebookNotFound(rulebookId: unknown) {
 }
 
 const QUEUED = "the rulebook is already queued or being ingested";
-const NOT_PARSED = "the rulebook has no Markdown to edit until its parse finishes";
 
 function missingPage(pageCount: number) {
   return ruleViolation(
@@ -163,7 +162,10 @@ export const rulebookHandlers = {
     unreachable: http.delete(one, () => HttpResponse.error()),
   },
   markdown: {
-    /** A ready rulebook's Markdown, and null for one whose pages aren't all parsed yet. */
+    /**
+     * The fixture Markdown, null for a rulebook waiting to be parsed, and where a failed parse's
+     * unread pages start.
+     */
     ok: http.get(markdown, ({ params }) => {
       const rulebook = findRulebook(params.rulebookId);
       if (!rulebook) {
@@ -171,6 +173,7 @@ export const rulebookHandlers = {
       }
       return HttpResponse.json<RulebookMarkdown>({
         markdown: rulebookMarkdown[rulebook.id] ?? null,
+        unread_from: rulebookUnreadFrom[rulebook.id] ?? null,
       });
     }),
     notFound: http.get(markdown, ({ params }) => rulebookNotFound(params.rulebookId)),
@@ -180,7 +183,7 @@ export const rulebookHandlers = {
   updateMarkdown: {
     /**
      * Saves nothing: answers with the rulebook queued to be ingested from the sent Markdown, after
-     * the backend's checks: a rulebook with Markdown to edit, and a line for each of its pages.
+     * the backend's checks: a line for each of its pages, and a rulebook not already queued.
      */
     ok: http.put<{ rulebookId: string }, RulebookMarkdownUpdate>(
       markdown,
@@ -189,16 +192,19 @@ export const rulebookHandlers = {
         if (!rulebook) {
           return rulebookNotFound(params.rulebookId);
         }
-        if (rulebookMarkdown[rulebook.id] === undefined) {
-          return ruleViolation(NOT_PARSED);
-        }
         if (firstWrongPage((await request.json()).markdown, rulebook.page_count) !== null) {
           return missingPage(rulebook.page_count);
         }
         return queueAgain(rulebook.id);
       },
     ),
-    notParsed: http.put(markdown, () => ruleViolation(NOT_PARSED)),
+    /** A failed parse's save that leaves unread pages for Retry: the rulebook as it was, failed. */
+    leftToRetry: http.put(markdown, ({ params }) => {
+      const rulebook = findRulebook(params.rulebookId);
+      return rulebook
+        ? HttpResponse.json<RulebookRead>(rulebook)
+        : rulebookNotFound(params.rulebookId);
+    }),
     missingPage: http.put(markdown, ({ params }) =>
       missingPage(findRulebook(params.rulebookId)?.page_count ?? 1),
     ),

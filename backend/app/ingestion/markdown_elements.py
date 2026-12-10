@@ -129,6 +129,50 @@ def pages_from_start(markdown: str) -> int:
 def has_every_page(markdown: str, page_count: int) -> bool:
     """Whether the Markdown is a whole rulebook: page markers exactly 1 to `page_count`, in order.
 
-    A parse stopped partway leaves a copy without its last pages, which is only for resuming.
+    A parse stopped partway leaves a copy without its last pages, to resume from or finish by hand.
     """
     return pages_from_start(markdown) == page_count
+
+
+def with_page(markdown: str, page: int, text: str) -> str:
+    """The Markdown with one more page after it: its `<!-- page N -->` line, then its text."""
+    page_markdown = f"<!-- page {page} -->\n\n{text}" if text else f"<!-- page {page} -->"
+    return f"{markdown.rstrip()}\n\n{page_markdown}\n" if markdown else f"{page_markdown}\n"
+
+
+def resume_point(stored: str | None, page_count: int) -> tuple[str, int]:
+    """The part of a stored copy a parse goes on from, and how many pages it has.
+
+    A copy whose page markers aren't 1, 2, ... in order, or that has more pages than the PDF,
+    isn't trusted: nothing of it is kept, and the parse starts again from page 1.
+    """
+    done = pages_from_start(stored) if stored else 0
+    if not stored or not 0 < done <= page_count:
+        return "", 0
+    return stored, done
+
+
+def with_every_page(stored: str | None, page_count: int) -> str:
+    """A parse's copy with an empty `<!-- page N -->` line for each page it didn't reach, after
+    the pages it would resume from, so the rest can be typed in."""
+    markdown, done = resume_point(stored, page_count)
+    for page in range(done + 1, page_count + 1):
+        markdown = with_page(markdown, page, "")
+    return markdown
+
+
+def without_unread_end(markdown: str, first_unread: int) -> str:
+    """The Markdown cut before its empty pages at the end, from `first_unread` on: the pages no
+    parse has read are kept for one to read, unless text was typed under them. Pages before
+    `first_unread` were read, so they stay even when empty."""
+    pages = split_pages(markdown)
+    typed = [page for page, text in pages.items() if page >= first_unread and text.strip()]
+    last = max([first_unread - 1, *typed])
+    if last + 1 not in pages:
+        return markdown
+    kept: list[str] = []
+    for line in markdown.splitlines(keepends=True):
+        if _page_number(line) == last + 1:
+            break
+        kept.append(line)
+    return f"{''.join(kept).rstrip()}\n" if last else ""

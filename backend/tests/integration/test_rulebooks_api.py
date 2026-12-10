@@ -307,10 +307,26 @@ async def test_get_rulebook_markdown_returns_200_with_the_markdown(
     response = await api_client.get(f"/api/rulebooks/{rulebook['id']}/markdown")
 
     assert response.status_code == 200
-    assert response.json() == {"markdown": TWO_PAGES}
+    assert response.json() == {"markdown": TWO_PAGES, "unread_from": None}
 
 
-async def test_get_rulebook_markdown_returns_null_until_every_page_is_parsed(
+async def test_get_rulebook_markdown_returns_a_failed_parse_with_a_line_for_each_page_left(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    rulebook = await add_parsed_rulebook(
+        api_client, db_session, "<!-- page 1 -->\n\n# Setup\n", RulebookStatus.FAILED
+    )
+
+    response = await api_client.get(f"/api/rulebooks/{rulebook['id']}/markdown")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "markdown": "<!-- page 1 -->\n\n# Setup\n\n<!-- page 2 -->\n",
+        "unread_from": 2,
+    }
+
+
+async def test_get_rulebook_markdown_returns_null_while_a_parse_is_to_come(
     api_client: AsyncClient, db_session: AsyncSession
 ) -> None:
     rulebook = await add_parsed_rulebook(
@@ -320,14 +336,18 @@ async def test_get_rulebook_markdown_returns_null_until_every_page_is_parsed(
     response = await api_client.get(f"/api/rulebooks/{rulebook['id']}/markdown")
 
     assert response.status_code == 200
-    assert response.json() == {"markdown": None}
+    assert response.json() == {"markdown": None, "unread_from": None}
 
 
-async def test_get_rulebook_markdown_returns_404_for_an_unknown_id(api_client: AsyncClient) -> None:
-    response = await api_client.get("/api/rulebooks/999/markdown")
+# Past each end of Postgres's `integer` too: an id no row can have.
+@pytest.mark.parametrize("rulebook_id", [999, 2_147_483_648, -2_147_483_649])
+async def test_get_rulebook_markdown_returns_404_for_an_unknown_id(
+    api_client: AsyncClient, rulebook_id: int
+) -> None:
+    response = await api_client.get(f"/api/rulebooks/{rulebook_id}/markdown")
 
     assert response.status_code == 404
-    assert response.json() == {"detail": "rulebook 999 does not exist"}
+    assert response.json() == {"detail": f"rulebook {rulebook_id} does not exist"}
 
 
 async def test_put_rulebook_markdown_returns_200_and_queues_the_rulebook(
@@ -346,7 +366,44 @@ async def test_put_rulebook_markdown_returns_200_and_queues_the_rulebook(
     assert response.json()["status"] == "uploaded"
     assert worker.queued == [rulebook["id"]]
     stored = await api_client.get(f"/api/rulebooks/{rulebook['id']}/markdown")
-    assert stored.json() == {"markdown": edited}
+    assert stored.json()["markdown"] == edited
+
+
+async def test_put_rulebook_markdown_returns_200_for_a_failed_parse_finished_by_hand(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    rulebook = await add_parsed_rulebook(
+        api_client, db_session, "<!-- page 1 -->\n\n# Setup\n", RulebookStatus.FAILED
+    )
+    worker = RecordingWorker()
+    app.dependency_overrides[get_ingestion_worker] = lambda: worker
+
+    response = await api_client.put(
+        f"/api/rulebooks/{rulebook['id']}/markdown", json={"markdown": TWO_PAGES}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "uploaded"
+    assert worker.queued == [rulebook["id"]]
+
+
+async def test_put_rulebook_markdown_returns_200_and_leaves_a_failed_parse_s_unread_pages_to_retry(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    rulebook = await add_parsed_rulebook(
+        api_client, db_session, "<!-- page 1 -->\n\n# Setup\n", RulebookStatus.FAILED
+    )
+    worker = RecordingWorker()
+    app.dependency_overrides[get_ingestion_worker] = lambda: worker
+
+    response = await api_client.put(
+        f"/api/rulebooks/{rulebook['id']}/markdown",
+        json={"markdown": "<!-- page 1 -->\n\n# Set-up\n\n<!-- page 2 -->\n"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "failed"
+    assert worker.queued == []
 
 
 async def test_put_rulebook_markdown_returns_404_for_an_unknown_id(api_client: AsyncClient) -> None:
@@ -375,27 +432,7 @@ async def test_put_rulebook_markdown_returns_422_for_markdown_missing_a_page(
     }
     assert worker.queued == []
     stored = await api_client.get(f"/api/rulebooks/{rulebook['id']}/markdown")
-    assert stored.json() == {"markdown": TWO_PAGES}
-
-
-async def test_put_rulebook_markdown_returns_422_until_every_page_is_parsed(
-    api_client: AsyncClient, db_session: AsyncSession
-) -> None:
-    rulebook = await add_parsed_rulebook(
-        api_client, db_session, "<!-- page 1 -->\n\n# Setup\n", RulebookStatus.FAILED
-    )
-    worker = RecordingWorker()
-    app.dependency_overrides[get_ingestion_worker] = lambda: worker
-
-    response = await api_client.put(
-        f"/api/rulebooks/{rulebook['id']}/markdown", json={"markdown": TWO_PAGES}
-    )
-
-    assert response.status_code == 422
-    assert response.json() == {
-        "detail": "the rulebook has no Markdown to edit until its parse finishes"
-    }
-    assert worker.queued == []
+    assert stored.json()["markdown"] == TWO_PAGES
 
 
 async def test_put_rulebook_markdown_returns_422_while_the_rulebook_is_queued(
@@ -424,7 +461,7 @@ async def test_post_rulebook_ingest_returns_202_and_queues_the_rulebook_with_its
     assert response.json()["status"] == "uploaded"
     assert worker.queued == [rulebook["id"]]
     stored = await api_client.get(f"/api/rulebooks/{rulebook['id']}/markdown")
-    assert stored.json() == {"markdown": TWO_PAGES}
+    assert stored.json()["markdown"] == TWO_PAGES
 
 
 async def test_post_rulebook_ingest_with_reparse_drops_the_markdown(
@@ -438,7 +475,7 @@ async def test_post_rulebook_ingest_with_reparse_drops_the_markdown(
 
     assert response.status_code == 202
     stored = await api_client.get(f"/api/rulebooks/{rulebook['id']}/markdown")
-    assert stored.json() == {"markdown": None}
+    assert stored.json()["markdown"] is None
 
 
 async def test_post_rulebook_ingest_returns_404_for_an_unknown_id(api_client: AsyncClient) -> None:

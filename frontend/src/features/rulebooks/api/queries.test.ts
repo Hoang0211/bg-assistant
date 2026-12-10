@@ -53,11 +53,14 @@ describe("rulebookMarkdownQuery", () => {
 
   it("is left alone when the lists change", async () => {
     const client = createTestQueryClient();
-    client.setQueryData(rulebookMarkdownQuery(1).queryKey, { markdown: "text" });
+    client.setQueryData(rulebookMarkdownQuery(1).queryKey, { markdown: "text", unread_from: null });
 
     await updateRulebookLists(client, () => []);
 
-    expect(client.getQueryData(rulebookMarkdownQuery(1).queryKey)).toEqual({ markdown: "text" });
+    expect(client.getQueryData(rulebookMarkdownQuery(1).queryKey)).toEqual({
+      markdown: "text",
+      unread_from: null,
+    });
   });
 });
 
@@ -66,7 +69,7 @@ describe("RULEBOOKS_KEY", () => {
     const client = createTestQueryClient();
     client.setQueryData(gameRulebooksQuery(1).queryKey, []);
     client.setQueryData(gameRulebooksQuery(3).queryKey, []);
-    client.setQueryData(rulebookMarkdownQuery(1).queryKey, { markdown: null });
+    client.setQueryData(rulebookMarkdownQuery(1).queryKey, { markdown: null, unread_from: null });
 
     await client.invalidateQueries({ queryKey: RULEBOOKS_KEY, refetchType: "none" });
 

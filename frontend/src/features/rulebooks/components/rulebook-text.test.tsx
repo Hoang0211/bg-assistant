@@ -100,7 +100,9 @@ describe("RulebookText", () => {
       { request: "PUT /api/rulebooks/1/markdown", body: { markdown: edited } },
     ]);
     expect(textarea).toHaveValue(edited);
-    expect(client.getQueryData(rulebookMarkdownQuery(1).queryKey)).toEqual({ markdown: edited });
+    expect(client.getQueryData(rulebookMarkdownQuery(1).queryKey)).toMatchObject({
+      markdown: edited,
+    });
     const listed = client.getQueryData(allRulebooksQuery().queryKey);
     expect(listed?.find((rulebook) => rulebook.id === 1)?.status).toBe("uploaded");
   });
@@ -250,8 +252,72 @@ describe("RulebookText", () => {
     await waitFor(() => expect(textarea).toHaveValue(newer));
   });
 
+  describe("a failed parse", () => {
+    // Failed on page 3 of 8: pages 1 and 2, then an empty line for each page it never read.
+    const FAILED = fixture("azul-rules.pdf");
+    const PARTIAL = rulebookMarkdown[FAILED.id];
+    const NOTE =
+      "Not read yet: pages 3 to 8. Type in what you can from the PDF and save, then use Retry " +
+      "to read the empty pages after the last one you typed. Parse again reads every page " +
+      "from the start.";
+
+    it("shows the text it has to edit, and says which pages it never read", async () => {
+      renderText(FAILED);
+      const textarea = await field();
+
+      expect(textarea).toHaveValue(PARTIAL);
+      expect(textarea).not.toHaveAttribute("readonly");
+      expect(textarea).toHaveAccessibleDescription(expect.stringContaining(NOTE));
+    });
+
+    it("saves a page typed in, leaving the pages after it for Retry, and asks which are left", async () => {
+      server.use(rulebookHandlers.updateMarkdown.leftToRetry);
+      const sent = sentRequests();
+      const { client } = renderText(FAILED);
+      const textarea = await field();
+      const typed = PARTIAL.replace("<!-- page 3 -->", "<!-- page 3 -->\n\nScoring.");
+
+      type(textarea, typed);
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      await waitFor(() =>
+        expect(
+          sent.filter(({ request }) => request === `GET /api/rulebooks/${FAILED.id}/markdown`),
+        ).toHaveLength(2),
+      );
+      expect(sent.filter(({ request }) => request.startsWith("PUT"))).toEqual([
+        { request: `PUT /api/rulebooks/${FAILED.id}/markdown`, body: { markdown: typed } },
+      ]);
+      const listed = client.getQueryData(allRulebooksQuery().queryKey);
+      expect(listed?.find((rulebook) => rulebook.id === FAILED.id)?.status).toBe("failed");
+    });
+
+    it("names no unread pages once it read every page, even blank ones", async () => {
+      // The parse finished, then a later step failed: its blank pages were read, so Retry
+      // won't read them again.
+      server.use(
+        http.get(url("/rulebooks/:rulebookId/markdown"), () =>
+          HttpResponse.json({ markdown: PARTIAL, unread_from: null }),
+        ),
+      );
+      renderText(FAILED);
+
+      expect(await field()).toHaveValue(PARTIAL);
+      expect(screen.queryByText(/Not read yet/)).not.toBeInTheDocument();
+    });
+
+    it("drops the note once Retry queues the rulebook", async () => {
+      const { rerender } = renderText(FAILED);
+      await field();
+
+      rerender({ ...FAILED, status: "uploaded", error: null });
+
+      expect(screen.queryByText(/Not read yet/)).not.toBeInTheDocument();
+    });
+  });
+
   it("says the text comes once every page is parsed", async () => {
-    renderText(fixture("azul-rules.pdf"));
+    renderText(fixture("azul-summary.pdf"));
 
     expect(
       await screen.findByText("The text shows here once every page is parsed."),

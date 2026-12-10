@@ -24,6 +24,7 @@ from app.chat.prompts import RUN_FAILED_ERROR, TOO_LONG_ERROR, UNRUN_CALL_RESULT
 from app.chat.state import ChatContext, ChatState
 from app.chat.streaming import ChatEvent, ClarificationEvent, ErrorEvent, stream_events
 from app.config import Settings
+from app.db.limits import fits_integer
 from app.db.models import Conversation, Game
 from app.errors import NotFoundError, RuleViolationError
 from app.llm.base import ContextTooLongError
@@ -67,7 +68,9 @@ async def list_conversations(session: AsyncSession) -> Sequence[Conversation]:
 
 async def get_conversation(session: AsyncSession, conversation_id: int) -> Conversation:
     """Return the conversation with this id, or raise ConversationNotFoundError."""
-    conversation = await session.get(Conversation, conversation_id)
+    conversation = (
+        await session.get(Conversation, conversation_id) if fits_integer(conversation_id) else None
+    )
     if conversation is None:
         raise ConversationNotFoundError(f"conversation {conversation_id} does not exist")
     return conversation

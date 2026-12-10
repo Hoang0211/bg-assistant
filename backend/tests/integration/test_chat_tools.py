@@ -159,13 +159,15 @@ async def test_search_rules_searches_the_base_game_and_the_chosen_expansions_onl
     assert search.text == "\n\n".join(format_excerpt(result) for result in search.results)
 
 
+# Past Postgres's `integer` too: the LLM writes the id, which can be any number.
+@pytest.mark.parametrize("game_id", [999, 3_000_000_000])
 async def test_search_rules_tells_the_agent_when_the_game_is_not_in_the_library(
-    db_session: AsyncSession,
+    db_session: AsyncSession, game_id: int
 ) -> None:
-    search = await search_rules(db_session, EMBEDDER, _settings(), 999, [], "build")
+    search = await search_rules(db_session, EMBEDDER, _settings(), game_id, [], "build")
 
     assert search == RulesSearch(
-        "There's no game 999 in the library. Call find_games for the ids.", []
+        f"There's no game {game_id} in the library. Call find_games for the ids.", []
     )
 
 
@@ -192,12 +194,19 @@ async def test_search_rules_tells_the_agent_when_an_expansion_is_another_games(
     cities = await add_game(db_session, "Cities of Splendor", base=splendor)
     seafarers = await add_game(db_session, "Seafarers", base=catan)
 
+    # 3,000,000,000 is past Postgres's `integer`, so no game can have it.
     search = await search_rules(
-        db_session, EMBEDDER, _settings(), catan.id, [seafarers.id, cities.id, 999], "build"
+        db_session,
+        EMBEDDER,
+        _settings(),
+        catan.id,
+        [seafarers.id, cities.id, 999, 3_000_000_000],
+        "build",
     )
 
     assert search == RulesSearch(
-        f"{cities.id}, 999 aren't expansions of Catan. Call find_games for its expansions' ids.",
+        f"{cities.id}, 999, 3000000000 aren't expansions of Catan. Call find_games for its "
+        "expansions' ids.",
         [],
     )
 

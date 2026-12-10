@@ -12,6 +12,8 @@ from app.schemas.rulebooks import RulebookUpdate
         {"filename": ""},
         {"filename": "   "},
         {"filename": "x" * 256},
+        {"game_id": 2_147_483_648},
+        {"game_id": -2_147_483_649},
     ],
 )
 def test_rulebook_update_rejects_an_invalid_field(body: dict[str, object]) -> None:

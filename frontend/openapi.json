@@ -72,6 +72,7 @@
               "anyOf": [
                 {
                   "type": "integer",
+                  "maximum": 2147483647,
                   "minimum": 1
                 },
                 {
@@ -105,7 +106,9 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "integer"
+                  "type": "integer",
+                  "maximum": 2147483647,
+                  "minimum": -2147483648
                 },
                 {
                   "type": "null"
@@ -566,7 +569,7 @@
           "rulebooks"
         ],
         "summary": "Get Rulebook Markdown",
-        "description": "Return the rulebook's Markdown, or null until every page is parsed.",
+        "description": "Return the rulebook's Markdown, or null while a parse is still to come; a failed parse's\nhas an empty line for each page it didn't reach, from `unread_from` on.",
         "operationId": "get_rulebook_markdown_api_rulebooks__rulebook_id__markdown_get",
         "parameters": [
           {
@@ -607,7 +610,7 @@
           "rulebooks"
         ],
         "summary": "Update Rulebook Markdown",
-        "description": "Replace the rulebook's Markdown and queue it, so its chunks are rebuilt from it for free.",
+        "description": "Replace the rulebook's Markdown and queue it, so its chunks are rebuilt from it for free.\n\nA failed parse's unread pages left empty at the end aren't stored: the rulebook stays failed,\nunqueued, for Retry to read them.",
         "operationId": "update_rulebook_markdown_api_rulebooks__rulebook_id__markdown_put",
         "parameters": [
           {
@@ -1096,7 +1099,9 @@
           "game_id": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": -2147483648.0
               },
               {
                 "type": "null"
@@ -1107,7 +1112,9 @@
           },
           "expansion_ids": {
             "items": {
-              "type": "integer"
+              "type": "integer",
+              "maximum": 2147483647.0,
+              "minimum": -2147483648.0
             },
             "type": "array",
             "title": "Expansion Ids",
@@ -1220,7 +1227,9 @@
           "game_id": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": -2147483648.0
               },
               {
                 "type": "null"
@@ -1231,7 +1240,9 @@
           },
           "expansion_ids": {
             "items": {
-              "type": "integer"
+              "type": "integer",
+              "maximum": 2147483647.0,
+              "minimum": -2147483648.0
             },
             "type": "array",
             "title": "Expansion Ids",
@@ -1258,7 +1269,9 @@
           "game_id": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": -2147483648.0
               },
               {
                 "type": "null"
@@ -1269,7 +1282,9 @@
           },
           "expansion_ids": {
             "items": {
-              "type": "integer"
+              "type": "integer",
+              "maximum": 2147483647.0,
+              "minimum": -2147483648.0
             },
             "type": "array",
             "title": "Expansion Ids",
@@ -1530,6 +1545,8 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": -2147483648.0,
                 "description": "The base game this expansion belongs to; only for expansions, and null while the base game isn't in the library."
               },
               {
@@ -1542,6 +1559,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
                 "minimum": 1.0
               },
               {
@@ -1554,6 +1572,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
                 "minimum": 1.0
               },
               {
@@ -1566,6 +1585,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
                 "minimum": 0.0
               },
               {
@@ -1578,6 +1598,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
                 "minimum": 1.0
               },
               {
@@ -1590,6 +1611,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
                 "minimum": 1.0
               },
               {
@@ -1602,6 +1624,8 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": -2147483648.0,
                 "description": "Year of first publication."
               },
               {
@@ -1669,6 +1693,8 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": -2147483648.0,
                 "description": "The base game this expansion belongs to; only for expansions, and null while the base game isn't in the library."
               },
               {
@@ -1681,6 +1707,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
                 "minimum": 1.0
               },
               {
@@ -1693,6 +1720,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
                 "minimum": 1.0
               },
               {
@@ -1705,6 +1733,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
                 "minimum": 0.0
               },
               {
@@ -1717,6 +1746,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
                 "minimum": 1.0
               },
               {
@@ -1729,6 +1759,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
                 "minimum": 1.0
               },
               {
@@ -1741,6 +1772,8 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": -2147483648.0,
                 "description": "Year of first publication."
               },
               {
@@ -1838,6 +1871,8 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": -2147483648.0,
                 "description": "The base game this expansion belongs to; only for expansions, and null while the base game isn't in the library."
               },
               {
@@ -1850,6 +1885,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
                 "minimum": 1.0
               },
               {
@@ -1862,6 +1898,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
                 "minimum": 1.0
               },
               {
@@ -1874,6 +1911,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
                 "minimum": 0.0
               },
               {
@@ -1886,6 +1924,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
                 "minimum": 1.0
               },
               {
@@ -1898,6 +1937,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
                 "minimum": 1.0
               },
               {
@@ -1910,6 +1950,8 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": -2147483648.0,
                 "description": "Year of first publication."
               },
               {
@@ -2203,14 +2245,26 @@
               }
             ],
             "title": "Markdown"
+          },
+          "unread_from": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unread From"
           }
         },
         "type": "object",
         "required": [
-          "markdown"
+          "markdown",
+          "unread_from"
         ],
         "title": "RulebookMarkdown",
-        "description": "A rulebook's Markdown, with a `<!-- page N -->` line before each page.\n\nNull until every page is parsed: a parse stopped partway leaves only a copy to resume from."
+        "description": "A rulebook's Markdown, with a `<!-- page N -->` line before each page.\n\nNull while a parse is still to come. A failed rulebook whose parse never finished has the\npages it has, and an empty line for each page left, to type in or have Retry read."
       },
       "RulebookMarkdownUpdate": {
         "properties": {
@@ -2316,7 +2370,9 @@
           "game_id": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": -2147483648.0
               },
               {
                 "type": "null"

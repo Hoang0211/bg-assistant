@@ -3,6 +3,8 @@ from typing import Annotated, Self
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
+from app.db.limits import DbInt
+
 
 def _normalize_genres(genres: list[str]) -> list[str]:
     cleaned = [genre.strip().lower() for genre in genres]
@@ -15,15 +17,15 @@ IsExpansion = Annotated[
     bool, Field(description="Whether this game is an expansion of another game.")
 ]
 BaseGameId = Annotated[
-    int,
+    DbInt,
     Field(
         description="The base game this expansion belongs to; only for expansions, "
         "and null while the base game isn't in the library."
     ),
 ]
-Count = Annotated[int, Field(ge=1)]  # players and play-time minutes
-Age = Annotated[int, Field(ge=0)]
-Year = Annotated[int, Field(description="Year of first publication.")]
+Count = Annotated[DbInt, Field(ge=1)]  # players and play-time minutes
+Age = Annotated[DbInt, Field(ge=0)]
+Year = Annotated[DbInt, Field(description="Year of first publication.")]
 Genres = Annotated[
     list[str],
     AfterValidator(_normalize_genres),
@@ -112,6 +114,6 @@ class GameFilters(BaseModel):
         default=None, description="Only games that support this many players."
     )
     genres: Genres = Field(default=[], description="Only games with at least one of these genres.")
-    base_game_id: int | None = Field(
+    base_game_id: DbInt | None = Field(
         default=None, description="Only the expansions of this base game."
     )

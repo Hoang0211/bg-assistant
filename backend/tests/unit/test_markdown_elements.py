@@ -8,6 +8,8 @@ from app.ingestion.markdown_elements import (
     markdown_to_elements,
     pages_from_start,
     split_pages,
+    with_every_page,
+    without_unread_end,
 )
 
 
@@ -303,3 +305,62 @@ def test_has_every_page_needs_exactly_the_rulebooks_pages() -> None:
     assert has_every_page(two_pages, 2)
     assert not has_every_page(two_pages, 3)
     assert not has_every_page(two_pages, 1)
+
+
+SETUP = "<!-- page 1 -->\n\n# Setup\n"
+EMPTY_THREE_PAGES = "<!-- page 1 -->\n\n<!-- page 2 -->\n\n<!-- page 3 -->\n"
+
+
+@pytest.mark.parametrize(
+    ("stored", "whole"),
+    [
+        (None, EMPTY_THREE_PAGES),
+        (SETUP, SETUP + "\n<!-- page 2 -->\n\n<!-- page 3 -->\n"),
+        (
+            SETUP + "\n<!-- page 2 -->\n\n<!-- page 3 -->\n\nScoring.\n",
+            SETUP + "\n<!-- page 2 -->\n\n<!-- page 3 -->\n\nScoring.\n",
+        ),
+        ("<!-- page 2 -->\n\n# Scoring\n", EMPTY_THREE_PAGES),
+        (SETUP + "\n<!-- page 2 -->\n\n<!-- page 3 -->\n\n<!-- page 4 -->\n", EMPTY_THREE_PAGES),
+    ],
+    ids=["none", "page 1 of 3", "every page", "pages out of order", "more pages than the PDF"],
+)
+def test_with_every_page_adds_an_empty_line_for_each_page_the_parse_did_not_reach(
+    stored: str | None, whole: str
+) -> None:
+    # The pages the parser would resume after, then a line for each page it hasn't written.
+    assert with_every_page(stored, 3) == whole
+    assert has_every_page(whole, 3)
+
+
+TYPED_PAGE_2 = SETUP + "\n<!-- page 2 -->\n\nScoring.\n"
+
+
+@pytest.mark.parametrize(
+    ("markdown", "first_unread", "kept"),
+    [
+        (SETUP + "\n<!-- page 2 -->\n\n<!-- page 3 -->\n", 2, SETUP),
+        (TYPED_PAGE_2 + "\n<!-- page 3 -->\n", 2, TYPED_PAGE_2),
+        (SETUP + "\n<!-- page 2 -->\n\n<!-- page 3 -->\n\nEnd.\n", 2, None),
+        (TYPED_PAGE_2 + "\n<!-- page 3 -->\n\nEnd.", 2, None),
+        (SETUP + "\n<!-- page 2 -->\n \t\n<!-- page 3 -->\n", 2, SETUP),
+        (EMPTY_THREE_PAGES + "\nEnd.\n", 3, None),
+        (EMPTY_THREE_PAGES, 3, "<!-- page 1 -->\n\n<!-- page 2 -->\n"),
+        (EMPTY_THREE_PAGES, 1, ""),
+    ],
+    ids=[
+        "nothing typed",
+        "the first unread page typed",
+        "the last page typed, one before it left empty",
+        "every page typed",
+        "only whitespace typed",
+        "read pages kept empty, the last typed",
+        "read pages kept empty, nothing typed",
+        "no page read, nothing typed",
+    ],
+)
+def test_without_unread_end_drops_the_empty_pages_at_the_end_that_no_parse_read(
+    markdown: str, first_unread: int, kept: str | None
+) -> None:
+    # None: nothing to drop, so the Markdown comes back as it is.
+    assert without_unread_end(markdown, first_unread) == (markdown if kept is None else kept)
