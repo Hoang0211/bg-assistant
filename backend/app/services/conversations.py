@@ -240,26 +240,6 @@ async def delete_conversation(
     await _delete_orphan_threads(session, _checkpointer(graph))
 
 
-async def set_scope(
-    session: AsyncSession,
-    graph: ChatGraph,
-    conversation: Conversation,
-    game_id: int | None,
-    expansion_ids: Sequence[int],
-) -> None:
-    """Set the game the rules questions are about and its expansions in play; no game clears it.
-
-    Refused while a question waits: the new state would no longer wait on it, leaving the
-    agent's question without an answer, which OpenAI refuses in every later request.
-    """
-    if await waiting_question(graph, conversation.id) is not None:
-        raise InvalidScopeError(
-            "the conversation is waiting on a question: answer it before changing the game"
-        )
-    await _check_scope(session, game_id, expansion_ids)
-    await _write_scope(graph, conversation.id, game_id, expansion_ids)
-
-
 def _unrun_results(state: StateSnapshot) -> list[ToolMessage]:
     """A result for each tool call the last saved message makes, when a failed run never ran
     them (such as a search whose embedder couldn't load)."""

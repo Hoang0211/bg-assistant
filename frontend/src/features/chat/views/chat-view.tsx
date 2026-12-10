@@ -1,12 +1,11 @@
 "use client";
 
-import { noop, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { noop, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, CircleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { api, ApiError, unwrap } from "@/api/client";
-import { errorMessage } from "@/api/errors";
 import type { ChatScope, ConversationDetail } from "@/api/types";
 import { ErrorAlert } from "@/components/error-alert";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -35,10 +34,11 @@ interface Sending {
  * game stays at the top and the box at the bottom, and the messages scroll between them, following
  * a reply as it's written unless the user scrolls up.
  *
- * While a reply is written, Send and the game are off: two replies at once would each start from
- * the same saved state, and the one saved last would drop the other's messages. While a question
- * waits, the game is off too: the backend refuses the change then. Once the reply ends, the chat is
- * fetched again, so its saved messages take the live reply's place; a failed reply leaves its error.
+ * The game is chosen only before the first message (see `ScopeSelector`): after that, the
+ * assistant changes it when the user names another. While a reply is written, Send is off: two
+ * replies at once would each start from the same saved state, and the one saved last would drop
+ * the other's messages. Once the reply ends, the chat is fetched again, so its saved messages and
+ * game take the live reply's place; a failed reply leaves its error.
  */
 function Chat({ detail }: { detail: ConversationDetail | null }) {
   const router = useRouter();
@@ -49,24 +49,8 @@ function Chat({ detail }: { detail: ConversationDetail | null }) {
   const [newScope, setNewScope] = useState<ChatScope>({ game_id: null, expansion_ids: [] });
   const { ref: messagesArea, atEnd, scrollToEnd } = useFollowEnd<HTMLElement>();
 
-  const setScope = useMutation({
-    mutationFn: ({ conversationId, scope }: { conversationId: number; scope: ChatScope }) =>
-      unwrap(
-        api.PATCH("/api/chat/{conversation_id}/scope", {
-          params: { path: { conversation_id: conversationId } },
-          body: scope,
-        }),
-      ),
-    onSuccess: (scope, { conversationId }) =>
-      queryClient.setQueryData(
-        conversationQuery(conversationId).queryKey,
-        (saved) => saved && { ...saved, ...scope },
-      ),
-  });
-
   async function send(text: string) {
     setFailure(null);
-    setScope.reset();
     // A new chat is started with its first message, which titles it; a failure throws to the form.
     const conversationId =
       detail?.id ??
@@ -100,13 +84,8 @@ function Chat({ detail }: { detail: ConversationDetail | null }) {
     <div data-fill-window className="flex h-full flex-col gap-6">
       <ScopeSelector
         scope={{ game_id: scope.game_id ?? null, expansion_ids: scope.expansion_ids }}
-        disabled={busy || question !== null || setScope.isPending}
-        onChange={(changed) =>
-          detail
-            ? setScope.mutate({ conversationId: detail.id, scope: changed })
-            : setNewScope(changed)
-        }
-        error={setScope.isError ? errorMessage(setScope.error) : undefined}
+        locked={detail !== null || busy}
+        onChange={setNewScope}
       />
 
       <div className="relative min-h-0 flex-1">

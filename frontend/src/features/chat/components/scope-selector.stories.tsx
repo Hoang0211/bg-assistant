@@ -6,7 +6,7 @@ import { gameHandlers } from "@/mocks/games";
 const meta = {
   title: "Chat/Components/ScopeSelector",
   component: ScopeSelector,
-  args: { scope: { game_id: null, expansion_ids: [] }, disabled: false, onChange: fn() },
+  args: { scope: { game_id: null, expansion_ids: [] }, locked: false, onChange: fn() },
 } satisfies Meta<typeof ScopeSelector>;
 
 export default meta;
@@ -28,19 +28,13 @@ export const WithExpansions: Story = {
   },
 };
 
-/** While a reply is written, or a question waits. */
-export const Disabled: Story = {
-  args: { scope: { game_id: 1, expansion_ids: [] }, disabled: true },
+/** A chat already started: its game and expansions shown, and how to ask about another game. */
+export const Locked: Story = {
+  args: { scope: { game_id: 1, expansion_ids: [2] }, locked: true },
   async play({ canvas }) {
+    await expect(await canvas.findByRole("checkbox", { name: "Catan: Seafarers" })).toBeChecked();
     await expect(canvas.getByRole("combobox", { name: "Game" })).toBeDisabled();
-  },
-};
-
-/** A change the backend refused: a game deleted, in another tab, since the list loaded. */
-export const Refused: Story = {
-  args: { error: "game 4 does not exist" },
-  async play({ canvas }) {
-    await expect(canvas.getByRole("alert")).toHaveTextContent("game 4 does not exist");
+    await expect(canvas.getByText(/name it in your message/)).toBeVisible();
   },
 };
 

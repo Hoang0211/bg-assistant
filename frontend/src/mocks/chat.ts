@@ -2,7 +2,6 @@ import { delay, http, HttpResponse } from "msw";
 import type {
   ChatEvent,
   ChatQuestion,
-  ChatScope,
   ConversationCreate,
   ConversationDetail,
   ConversationRead,
@@ -15,7 +14,6 @@ import { noContent, notFound, ruleViolation, staysLoading, url } from "@/mocks/r
 const list = url("/chat");
 const one = url("/chat/:conversationId");
 const messages = url("/chat/:conversationId/messages");
-const scope = url("/chat/:conversationId/scope");
 
 // Under Vitest (stories' play checks included) every pause is short, so tests stay quick.
 const TESTING = import.meta.env.MODE === "test";
@@ -177,17 +175,5 @@ export const chatHandlers = {
     cutOff: replyWith(replies.cutOff),
     notFound: http.post(messages, ({ params }) => conversationNotFound(params.conversationId)),
     loading: http.post(messages, staysLoading("text/event-stream")),
-  },
-  setScope: {
-    /** Saves nothing: answers with the sent scope, as the backend does. */
-    ok: http.patch<{ conversationId: string }, ChatScope>(scope, async ({ request }) =>
-      HttpResponse.json<ChatScope>(await request.json()),
-    ),
-    waitingOnQuestion: http.patch(scope, () =>
-      ruleViolation(
-        "the conversation is waiting on a question: answer it before changing the game",
-      ),
-    ),
-    notFound: http.patch(scope, ({ params }) => conversationNotFound(params.conversationId)),
   },
 };

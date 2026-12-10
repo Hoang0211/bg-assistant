@@ -29,5 +29,4 @@ export const handlers = [
   chatHandlers.rename.ok,
   chatHandlers.delete.ok,
   chatHandlers.send.rulesAnswer,
-  chatHandlers.setScope.ok,
 ];

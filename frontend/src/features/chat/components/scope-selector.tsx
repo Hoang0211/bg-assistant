@@ -13,18 +13,20 @@ import { gamesQuery } from "@/features/games/api/queries";
  * The game a chat's rules questions are about, and its expansions in play. The games offered are
  * those the backend accepts: base games, and expansions whose base game isn't in the library.
  * Choosing another game clears the expansions, and a hint under them says that none ticked means
- * the base game only, since the assistant then doesn't ask. `error` is a failed change's message.
+ * the base game only, since the assistant then doesn't ask.
+ *
+ * Once the chat is started, it's `locked`: the game is then changed in the conversation, by naming
+ * another one, so the assistant reads when it changed. A change made here would leave no trace in
+ * what it reads, and its earlier answers would seem to be about the wrong game.
  */
 export function ScopeSelector({
   scope,
-  disabled,
+  locked,
   onChange,
-  error,
 }: {
   scope: ChatScope;
-  disabled: boolean;
+  locked: boolean;
   onChange: (scope: ChatScope) => void;
-  error?: string;
 }) {
   const id = useId();
   const games = useQuery(gamesQuery());
@@ -33,9 +35,10 @@ export function ScopeSelector({
   const expansions = all.filter(
     (game) => game.base_game_id != null && game.base_game_id === scope.game_id,
   );
-  const message =
-    error ??
-    (games.isLoadingError ? `Couldn't load your games. ${errorMessage(games.error)}` : undefined);
+  const error = games.isLoadingError
+    ? `Couldn't load your games. ${errorMessage(games.error)}`
+    : undefined;
+  const described = [locked && `${id}-locked`, error && `${id}-error`].filter(Boolean).join(" ");
 
   function setExpansion(expansionId: number, inPlay: boolean) {
     const others = scope.expansion_ids.filter((one) => one !== expansionId);
@@ -52,8 +55,8 @@ export function ScopeSelector({
           id={`${id}-game`}
           className="w-full sm:w-72"
           value={scope.game_id == null ? "" : String(scope.game_id)}
-          disabled={disabled || games.isPending}
-          aria-describedby={message ? `${id}-error` : undefined}
+          disabled={locked || games.isPending}
+          aria-describedby={described || undefined}
           onChange={(event) =>
             onChange({
               game_id: event.target.value ? Number(event.target.value) : null,
@@ -75,28 +78,35 @@ export function ScopeSelector({
         <>
           <fieldset
             className="flex flex-wrap items-center gap-x-4 gap-y-2"
-            aria-describedby={`${id}-expansions-hint`}
+            aria-describedby={locked ? `${id}-locked` : `${id}-expansions-hint`}
           >
             <legend className="float-left mr-2 text-sm font-medium">Expansions in play</legend>
             {expansions.map((expansion) => (
               <Label key={expansion.id} className="font-normal">
                 <Checkbox
                   checked={scope.expansion_ids.includes(expansion.id)}
-                  disabled={disabled}
+                  disabled={locked}
                   onCheckedChange={(checked) => setExpansion(expansion.id, checked)}
                 />
                 {expansion.name}
               </Label>
             ))}
           </fieldset>
-          <p id={`${id}-expansions-hint`} className="text-muted-foreground text-sm">
-            Tick the expansions you play with. With none ticked, answers cover the base game only.
-          </p>
+          {!locked && (
+            <p id={`${id}-expansions-hint`} className="text-muted-foreground text-sm">
+              Tick the expansions you play with. With none ticked, answers cover the base game only.
+            </p>
+          )}
         </>
       )}
-      {message && (
+      {locked && (
+        <p id={`${id}-locked`} className="text-muted-foreground text-sm">
+          To ask about another game or expansion, name it in your message, or start a new chat.
+        </p>
+      )}
+      {error && (
         <p id={`${id}-error`} role="alert" className="text-destructive text-sm">
-          {message}
+          {error}
         </p>
       )}
     </div>

@@ -10,17 +10,17 @@ import { gameHandlers } from "@/mocks/games";
 import { url } from "@/mocks/responses";
 import { server } from "@/mocks/server";
 
+const LOCKED =
+  "To ask about another game or expansion, name it in your message, or start a new chat.";
+
 // Catan (1) has Seafarers (2) in the fixtures; this expansion's base game isn't in the library.
 const ORPHAN: GameRead = { ...games[2], id: 9, name: "Lone Expansion", base_game_id: null };
 
-function renderSelector(
-  scope: ChatScope,
-  { disabled = false, error }: { disabled?: boolean; error?: string } = {},
-) {
+function renderSelector(scope: ChatScope, { locked = false }: { locked?: boolean } = {}) {
   const onChange = vi.fn();
   render(
     <QueryClientProvider client={createTestQueryClient()}>
-      <ScopeSelector scope={scope} disabled={disabled} onChange={onChange} error={error} />
+      <ScopeSelector scope={scope} locked={locked} onChange={onChange} />
     </QueryClientProvider>,
   );
   return onChange;
@@ -85,6 +85,7 @@ describe("ScopeSelector", () => {
     ).toHaveAccessibleDescription(
       "Tick the expansions you play with. With none ticked, answers cover the base game only.",
     );
+    expect(screen.queryByText(/name it in your message/)).not.toBeInTheDocument();
   });
 
   it.each([
@@ -99,20 +100,18 @@ describe("ScopeSelector", () => {
     expect(screen.queryByText(/With none ticked/)).not.toBeInTheDocument();
   });
 
-  it("turns the game and its expansions off while disabled", async () => {
-    renderSelector({ game_id: 1, expansion_ids: [] }, { disabled: true });
+  it("locks the game and its expansions, saying how to ask about another", async () => {
+    renderSelector({ game_id: 1, expansion_ids: [2] }, { locked: true });
 
-    expect(await screen.findByRole("checkbox", { name: "Catan: Seafarers" })).toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
+    const seafarers = await screen.findByRole("checkbox", { name: "Catan: Seafarers" });
+    expect(seafarers).toBeChecked();
+    expect(seafarers).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByRole("combobox", { name: "Game" })).toBeDisabled();
-  });
-
-  it("shows a failed change's message", async () => {
-    renderSelector({ game_id: null, expansion_ids: [] }, { error: "answer it first" });
-
-    expect(screen.getByRole("alert")).toHaveTextContent("answer it first");
+    expect(screen.getByRole("combobox", { name: "Game" })).toHaveAccessibleDescription(LOCKED);
+    expect(screen.getByRole("group", { name: "Expansions in play" })).toHaveAccessibleDescription(
+      LOCKED,
+    );
+    expect(screen.queryByText(/With none ticked/)).not.toBeInTheDocument();
   });
 
   it("says when the games couldn't load", async () => {

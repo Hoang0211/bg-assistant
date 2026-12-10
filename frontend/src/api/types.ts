@@ -23,7 +23,8 @@ export type ConversationRead = Schemas["ConversationRead"];
 export type ConversationCreate = Schemas["ConversationCreate"];
 export type ConversationDetail = Schemas["ConversationDetail"];
 export type ConversationUpdate = Schemas["ConversationUpdate"];
-export type ChatScope = Schemas["ChatScope"];
+/** The game a chat is about and its expansions in play, as a new chat sends them. */
+export type ChatScope = Pick<ConversationCreate, "game_id" | "expansion_ids">;
 export type MessageSend = Schemas["MessageSend"];
 export type HistoryMessage = Schemas["HistoryMessage"];
 export type Citation = Schemas["Citation"];

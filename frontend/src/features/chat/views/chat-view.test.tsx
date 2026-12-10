@@ -2,7 +2,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChatScope, ConversationCreate, ConversationDetail, MessageSend } from "@/api/types";
+import type { ConversationCreate, ConversationDetail, MessageSend } from "@/api/types";
 import { conversationQuery } from "@/features/chat/api/queries";
 import { ChatView, NewChatView } from "@/features/chat/views/chat-view";
 import { createTestQueryClient } from "@/lib/query-client";
@@ -77,7 +77,7 @@ afterEach(() => {
 });
 
 describe("NewChatView", () => {
-  it("starts the chat with its first message and game, then opens it once the reply ends", async () => {
+  it("starts the chat with its first message and game, locked, then opens it once the reply ends", async () => {
     server.use(chatHandlers.send.clarification);
     const created = bodiesTo<ConversationCreate>("POST", "/chat");
     const sent = bodiesTo<MessageSend>("POST", "/chat/100/messages");
@@ -87,6 +87,7 @@ describe("NewChatView", () => {
     send("How do I set up?");
 
     expect(await screen.findByText("How do I set up?")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Game" })).toBeDisabled();
     expect(await screen.findByText(whichGame.question)).toBeInTheDocument();
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/chat/100"));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -107,7 +108,7 @@ describe("NewChatView", () => {
 });
 
 describe("ChatView", () => {
-  it("shows the saved messages, with their citations and sources, and the chat's game", async () => {
+  it("shows the saved messages, with their citations and sources, and the chat's game locked", async () => {
     renderView(<ChatView conversationId={ROBBER} />);
 
     expect(await screen.findByRole("link", { name: "[Catan p. 8]" })).toHaveAttribute(
@@ -116,6 +117,7 @@ describe("ChatView", () => {
     );
     expect(screen.getByRole("link", { name: "Catan FAQ" })).toBeInTheDocument();
     expect(await gameSelect()).toHaveValue("1");
+    expect(screen.getByRole("combobox", { name: "Game" })).toBeDisabled();
   });
 
   it("links a saved answer's citation to an earlier answer's excerpt", async () => {
@@ -165,23 +167,21 @@ describe("ChatView", () => {
     expect(hrefsOf("[Catan p. 8]")).toEqual(["/rulebooks/1?page=8", "/rulebooks/1?page=8"]);
   });
 
-  it("turns Send and the game off while a reply is written, then shows the chat saved", async () => {
+  it("turns Send off while a reply is written, then shows the chat saved", async () => {
     // A short reply: a question.
     server.use(chatHandlers.send.clarification);
     const loads = loadsOf(ROBBER);
     renderView(<ChatView conversationId={ROBBER} />);
-    const select = await gameSelect();
+    await gameSelect();
 
     send("And on a 2?");
 
     expect(await screen.findByText("And on a 2?")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
-    expect(select).toBeDisabled();
     // The mock saves nothing, so the chat fetched again no longer has the message.
     await waitFor(() => expect(screen.queryByText("And on a 2?")).not.toBeInTheDocument());
     expect(loads.count).toBe(2);
     expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
-    expect(select).toBeEnabled();
   });
 
   it("shows the messages it had when a message was sent until its reply ends", async () => {
@@ -236,50 +236,13 @@ describe("ChatView", () => {
     server.use(chatHandlers.send.loading);
     const sent = bodiesTo<MessageSend>("POST", `/chat/${WAITING}/messages`);
     renderView(<ChatView conversationId={WAITING} />);
-    expect(await gameSelect()).toBeDisabled();
+    await gameSelect();
 
     fireEvent.click(await screen.findByRole("button", { name: "Azul" }));
 
     await waitFor(() => expect(sent).toEqual([{ text: "Azul" }]));
     expect(screen.getByText(whichGame.question)).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Quick answers" })).not.toBeInTheDocument();
-  });
-
-  it("saves a new game for the chat, with the game off until it's saved", async () => {
-    let answer = () => {};
-    const answered = new Promise<void>((resolve) => {
-      answer = resolve;
-    });
-    const saved: ChatScope[] = [];
-    server.use(
-      http.patch<never, ChatScope>(url("/chat/:conversationId/scope"), async ({ request }) => {
-        saved.push(await request.json());
-        await answered;
-        return HttpResponse.json<ChatScope>(saved[0]);
-      }),
-    );
-    renderView(<ChatView conversationId={ROBBER} />);
-    const select = await gameSelect();
-
-    fireEvent.change(select, { target: { value: "3" } });
-
-    await waitFor(() => expect(select).toBeDisabled());
-    answer();
-    await waitFor(() => expect(select).toHaveValue("3"));
-    expect(select).toBeEnabled();
-    expect(saved).toEqual([{ game_id: 3, expansion_ids: [] }]);
-  });
-
-  it("shows why a new game was refused", async () => {
-    server.use(chatHandlers.setScope.waitingOnQuestion);
-    renderView(<ChatView conversationId={ROBBER} />);
-
-    fireEvent.change(await gameSelect(), { target: { value: "3" } });
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "answer it before changing the game",
-    );
-    expect(screen.getByRole("combobox", { name: "Game" })).toHaveValue("1");
   });
 
   it("says a chat that doesn't exist may have been deleted", async () => {

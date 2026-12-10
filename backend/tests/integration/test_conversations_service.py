@@ -37,7 +37,6 @@ from app.services.conversations import (
     rename_conversation,
     saved_chat,
     send_message,
-    set_scope,
     thread_config,
     waiting_question,
 )
@@ -219,13 +218,49 @@ async def test_create_conversation_starts_it_about_the_game_given(
     assert (saved.game_id, saved.expansion_ids) == (catan.id, [seafarers.id])
 
 
-async def test_create_conversation_raises_for_a_game_it_cannot_be_about_and_creates_nothing(
+async def test_create_conversation_accepts_an_expansion_whose_base_game_is_not_in_the_library(
     db_session: AsyncSession, database_url: str
 ) -> None:
-    async with postgres_graph(database_url) as graph:
-        with pytest.raises(InvalidScopeError):
-            await create_conversation(db_session, graph, SETTINGS, "Hi!", 0)
+    expansion = await add_game(db_session, "Seafarers")
+    expansion.is_expansion = True
 
+    async with postgres_graph(database_url) as graph:
+        conversation = await create_conversation(db_session, graph, SETTINGS, "Hi!", expansion.id)
+
+        saved = await saved_chat(graph, conversation.id)
+
+    assert saved.game_id == expansion.id
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["no such game", "an expansion as the game", "another game's expansion", "no game"],
+)
+async def test_create_conversation_raises_for_games_the_rules_agent_cannot_search_together(
+    case: str, db_session: AsyncSession, database_url: str
+) -> None:
+    catan = await add_game(db_session, "Catan")
+    seafarers = await add_game(db_session, "Seafarers", base=catan)
+    azul = await add_game(db_session, "Azul")
+    scope, message = {
+        "no such game": ((0, []), "game 0 does not exist"),
+        "an expansion as the game": (
+            (seafarers.id, []),
+            f"Seafarers is an expansion of game {catan.id}: choose that game, with Seafarers as "
+            "an expansion",
+        ),
+        "another game's expansion": (
+            (azul.id, [seafarers.id]),
+            f"games {seafarers.id} aren't expansions of Azul",
+        ),
+        "no game": ((None, [seafarers.id]), "expansions need the game they belong to"),
+    }[case]
+
+    async with postgres_graph(database_url) as graph:
+        with pytest.raises(InvalidScopeError) as raised:
+            await create_conversation(db_session, graph, SETTINGS, "Hi!", *scope)
+
+    assert str(raised.value) == message
     assert list(await db_session.scalars(select(Conversation))) == []
 
 
@@ -346,99 +381,6 @@ async def test_delete_conversation_keeps_the_saved_state_of_a_chat_made_while_it
 
         # Not taken for a deleted chat's leftover: its row was there before its saved state.
         assert await _saved(graph, thread_config(made[0].id))
-
-
-async def test_set_scope_saves_the_game_and_its_expansions(
-    db_session: AsyncSession, database_url: str
-) -> None:
-    catan = await add_game(db_session, "Catan")
-    seafarers = await add_game(db_session, "Seafarers", base=catan)
-    conversation = await _add_conversation(db_session)
-
-    async with postgres_graph(database_url) as graph:
-        await set_scope(db_session, graph, conversation, catan.id, [seafarers.id])
-
-        saved = await saved_chat(graph, conversation.id)
-
-    assert (saved.game_id, saved.expansion_ids) == (catan.id, [seafarers.id])
-
-
-async def test_set_scope_without_a_game_clears_it(
-    db_session: AsyncSession, database_url: str
-) -> None:
-    catan = await add_game(db_session, "Catan")
-    conversation = await _add_conversation(db_session)
-
-    async with postgres_graph(database_url) as graph:
-        await set_scope(db_session, graph, conversation, catan.id, [])
-        await set_scope(db_session, graph, conversation, None, [])
-
-        saved = await saved_chat(graph, conversation.id)
-
-    assert (saved.game_id, saved.expansion_ids) == (None, [])
-
-
-async def test_set_scope_accepts_an_expansion_whose_base_game_is_not_in_the_library(
-    db_session: AsyncSession, database_url: str
-) -> None:
-    expansion = await add_game(db_session, "Seafarers")
-    expansion.is_expansion = True
-    conversation = await _add_conversation(db_session)
-
-    async with postgres_graph(database_url) as graph:
-        await set_scope(db_session, graph, conversation, expansion.id, [])
-
-        saved = await saved_chat(graph, conversation.id)
-
-    assert saved.game_id == expansion.id
-
-
-@pytest.mark.parametrize(
-    "case",
-    ["no such game", "an expansion as the game", "another game's expansion", "no game"],
-)
-async def test_set_scope_raises_for_games_the_rules_agent_cannot_search_together(
-    case: str, db_session: AsyncSession, database_url: str
-) -> None:
-    catan = await add_game(db_session, "Catan")
-    seafarers = await add_game(db_session, "Seafarers", base=catan)
-    azul = await add_game(db_session, "Azul")
-    scope, message = {
-        "no such game": ((0, []), "game 0 does not exist"),
-        "an expansion as the game": (
-            (seafarers.id, []),
-            f"Seafarers is an expansion of game {catan.id}: choose that game, with Seafarers as "
-            "an expansion",
-        ),
-        "another game's expansion": (
-            (azul.id, [seafarers.id]),
-            f"games {seafarers.id} aren't expansions of Azul",
-        ),
-        "no game": ((None, [seafarers.id]), "expansions need the game they belong to"),
-    }[case]
-    conversation = await _add_conversation(db_session)
-
-    async with postgres_graph(database_url) as graph:
-        with pytest.raises(InvalidScopeError) as raised:
-            await set_scope(db_session, graph, conversation, *scope)
-
-        assert not await _saved(graph, thread_config(conversation.id))
-    assert str(raised.value) == message
-
-
-async def test_set_scope_raises_while_a_question_waits(
-    db_session: AsyncSession, database_url: str
-) -> None:
-    catan = await add_game(db_session, "Catan")
-    conversation = await _add_conversation(db_session)
-
-    async with postgres_graph(database_url) as graph:
-        await _ask_web_question(graph, conversation.id)
-
-        with pytest.raises(InvalidScopeError, match="answer it before changing the game"):
-            await set_scope(db_session, graph, conversation, catan.id, [])
-
-        assert await waiting_question(graph, conversation.id) == WEB
 
 
 async def test_send_message_marks_it_used_and_keeps_only_its_latest_checkpoint(

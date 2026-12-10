@@ -978,59 +978,6 @@
           }
         }
       }
-    },
-    "/api/chat/{conversation_id}/scope": {
-      "patch": {
-        "tags": [
-          "chat"
-        ],
-        "summary": "Set Scope",
-        "description": "Set the game the conversation's rules questions are about, and its expansions in play; a\nnull game clears it. Refused while the conversation waits on a question.",
-        "operationId": "set_scope_api_chat__conversation_id__scope_patch",
-        "parameters": [
-          {
-            "name": "conversation_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "title": "Conversation Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ChatScope"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChatScope"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
     }
   },
   "components": {
@@ -1093,39 +1040,6 @@
             "web_sources": "#/components/schemas/WebSourcesEvent"
           }
         }
-      },
-      "ChatScope": {
-        "properties": {
-          "game_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "maximum": 2147483647.0,
-                "minimum": -2147483648.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Game Id",
-            "description": "A base game, or an expansion whose base game isn't in the library; null for none, so the assistant asks which game when it needs one."
-          },
-          "expansion_ids": {
-            "items": {
-              "type": "integer",
-              "maximum": 2147483647.0,
-              "minimum": -2147483648.0
-            },
-            "type": "array",
-            "title": "Expansion Ids",
-            "description": "Expansions of that game.",
-            "default": []
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "title": "ChatScope",
-        "description": "The game a conversation's rules questions are about, and its expansions in play."
       },
       "Citation": {
         "properties": {
