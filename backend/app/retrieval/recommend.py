@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.limits import clamp_integer
 from app.db.models import Game
 
 
@@ -65,15 +66,18 @@ def _query(wanted: RecommendationFilter, limit: int) -> Select[Game]:
     statement = select(Game)
     if not wanted.include_expansions:
         statement = statement.where(Game.is_expansion.is_(False))
+    # Clamped to the columns' range: the LLM writes these from the user's words, which can be
+    # any number, and Postgres refuses to compare an `integer` with one past its range.
     if wanted.players is not None:
-        statement = statement.where(
-            Game.min_players <= wanted.players, Game.max_players >= wanted.players
-        )
+        players = clamp_integer(wanted.players)
+        statement = statement.where(Game.min_players <= players, Game.max_players >= players)
     if wanted.max_play_time is not None:
         # The game's longest time, so "under an hour" leaves out a game of 60 to 120 minutes.
-        statement = statement.where(Game.max_play_time_minutes <= wanted.max_play_time)
+        statement = statement.where(
+            Game.max_play_time_minutes <= clamp_integer(wanted.max_play_time)
+        )
     if wanted.youngest_age is not None:
-        statement = statement.where(Game.min_age <= wanted.youngest_age)
+        statement = statement.where(Game.min_age <= clamp_integer(wanted.youngest_age))
 
     order_by = []
     if wanted.genres:

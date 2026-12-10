@@ -204,6 +204,26 @@ async def test_recommend_games_never_drops_the_player_count_or_age(
     assert result == Recommendations([], relaxed=["max_play_time", "genres"], total=0)
 
 
+@pytest.mark.parametrize(
+    ("asked", "names"),
+    [
+        ({"players": 3_000_000_000}, []),
+        ({"players": -3_000_000_000}, []),
+        ({"max_play_time": 3_000_000_000}, ["Catan"]),
+        ({"youngest_age": 3_000_000_000}, ["Catan"]),
+    ],
+)
+async def test_recommend_games_takes_a_number_past_the_column_range_without_an_error(
+    db_session: AsyncSession, asked: dict[str, int], names: list[str]
+) -> None:
+    # The LLM writes the filter from the user's words, which can be any number.
+    await _add_game(
+        db_session, "Catan", min_players=3, max_players=4, max_play_time_minutes=90, min_age=10
+    )
+
+    assert await _names(db_session, wanted(**asked)) == names
+
+
 async def test_library_genres_lists_each_genre_once_ignoring_case_alphabetically(
     db_session: AsyncSession,
 ) -> None:

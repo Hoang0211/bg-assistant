@@ -2,6 +2,7 @@
 
 A value outside it can't be stored or looked up: the database raises an error, which would be a
 500. Fields that take one refuse it (a 422), and an id outside it is one no row can have (a 404).
+Numbers the LLM writes, which nothing refuses, are clamped or treated as unknown ids instead.
 """
 
 from typing import Annotated
@@ -18,3 +19,9 @@ DbInt = Annotated[int, Field(ge=INT_MIN, le=INT_MAX)]
 def fits_integer(value: int) -> bool:
     """Whether the value fits an `integer` column; an id that doesn't can't be any row's."""
     return INT_MIN <= value <= INT_MAX
+
+
+def clamp_integer(value: int) -> int:
+    """The value brought within an `integer` column's range, to compare a column with: a
+    number past either end compares the same as that end with every value the column holds."""
+    return min(max(value, INT_MIN), INT_MAX)
