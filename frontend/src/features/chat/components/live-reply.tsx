@@ -6,10 +6,11 @@ import { lookupText } from "@/features/chat/utils/lookups";
 import type { Reply } from "@/features/chat/utils/reply";
 
 /**
- * A reply as it's written: the lookups the agent makes until the answer's text starts, "Thinking…"
- * until anything else shows, the answer so far, and why it failed if it did. A question it stops on
- * is shown by the chat, after it. Its citations open its own excerpts, then `earlierCitations`, the
- * excerpts of the chat's saved messages.
+ * A reply as it's written: the lookups the agent makes until the answer's text starts, the answer
+ * so far, "Working…" under it until the reply ends (through pauses such as a web search), and why
+ * it failed if it did. Recommended games show once the reply is done, after why each was picked
+ * rather than before. A question it stops on is shown by the chat, after it. Its citations open its
+ * own excerpts, then `earlierCitations`, the excerpts of the chat's saved messages.
  */
 export function LiveReply({
   reply,
@@ -18,11 +19,7 @@ export function LiveReply({
   reply: Reply;
   earlierCitations: Citation[];
 }) {
-  const thinking =
-    reply.status === "streaming" &&
-    !reply.text &&
-    reply.lookups.length === 0 &&
-    reply.recommendations === null;
+  const streaming = reply.status === "streaming";
   return (
     <div className="space-y-3">
       {reply.lookups.length > 0 && !reply.text && (
@@ -35,17 +32,17 @@ export function LiveReply({
           ))}
         </ul>
       )}
-      {thinking && (
-        <p role="status" className="text-muted-foreground animate-pulse text-sm">
-          Thinking…
-        </p>
-      )}
       <AssistantMessage
         text={reply.text}
         citations={[...reply.citations, ...earlierCitations]}
         webSources={reply.webSources}
-        recommendations={reply.recommendations}
+        recommendations={streaming ? null : reply.recommendations}
       />
+      {streaming && (
+        <p role="status" className="text-muted-foreground animate-pulse text-sm">
+          Working…
+        </p>
+      )}
       {reply.error && (
         <Alert variant="destructive">
           <CircleAlert aria-hidden="true" />

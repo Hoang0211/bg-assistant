@@ -74,7 +74,7 @@ export const Streaming: Story = {
   },
 };
 
-/** A message sent and a recommendation written: the games' cards, then why each was picked. */
+/** A message sent and a recommendation written: why each game was picked, then the games' cards. */
 export const StreamingRecommendation: Story = {
   beforeEach({ msw }) {
     msw.use(

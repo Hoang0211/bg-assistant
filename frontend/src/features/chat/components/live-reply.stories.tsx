@@ -5,6 +5,7 @@ import { CUT_OFF_ERROR, EMPTY_REPLY } from "@/features/chat/utils/reply";
 import { conversationDetails } from "@/mocks/fixtures";
 
 const answer = conversationDetails[0].messages[1];
+const recommendation = conversationDetails[1].messages[1];
 
 const meta = {
   title: "Chat/Components/LiveReply",
@@ -15,10 +16,10 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Sent, and nothing back yet. */
-export const Thinking: Story = {
+/** Sent, and nothing back yet: "Working…" shows until the reply ends. */
+export const Working: Story = {
   async play({ canvas }) {
-    await expect(canvas.getByText("Thinking…")).toBeVisible();
+    await expect(canvas.getByRole("status")).toHaveTextContent("Working…");
   },
 };
 
@@ -51,6 +52,22 @@ export const Writing: Story = {
   async play({ canvas }) {
     await expect(canvas.getByRole("link", { name: "[Catan p. 8]" })).toBeVisible();
     await expect(canvas.queryByRole("list", { name: "Lookups" })).not.toBeInTheDocument();
+    await expect(canvas.getByRole("status")).toHaveTextContent("Working…");
+  },
+};
+
+/** A recommendation being written: why each game was picked, its cards held back until it's done. */
+export const WritingRecommendation: Story = {
+  args: {
+    reply: {
+      ...EMPTY_REPLY,
+      text: recommendation.text,
+      recommendations: recommendation.recommendations ?? null,
+    },
+  },
+  async play({ canvas }) {
+    await expect(canvas.getByText(/Azul plays/)).toBeVisible();
+    await expect(canvas.queryByRole("list", { name: "Recommended games" })).not.toBeInTheDocument();
   },
 };
 

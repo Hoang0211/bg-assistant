@@ -23,15 +23,28 @@ const azul = { id: 3, name: "Azul", genres: [] } as unknown as GameCard;
 
 describe("LiveReply", () => {
   it.each<[string, Partial<Reply>, boolean]>([
-    ["while nothing else shows yet", {}, true],
-    ["not once a lookup shows", { lookups: [{ name: "find_games", args: {} }] }, false],
-    ["not once text shows", { text: "When" }, false],
-    ["not once games show", { recommendations: { games: [azul], total: 1, relaxed: [] } }, false],
-    ["not once the reply has ended", { status: "failed", error: "No." }, false],
-  ])("says it's thinking %s", (_, fields, thinking) => {
+    ["while nothing shows yet", {}, true],
+    ["while lookups show", { lookups: [{ name: "find_games", args: {} }] }, true],
+    ["while text is written", { text: "When" }, true],
+    ["not once the reply is done", { text: "When a 7", status: "done" }, false],
+    ["not once the reply has failed", { status: "failed", error: "No." }, false],
+  ])("says it's working %s", (_, fields, working) => {
     renderReply(fields);
 
-    expect(screen.queryByText("Thinking…") !== null).toBe(thinking);
+    expect(screen.queryByRole("status") !== null).toBe(working);
+  });
+
+  it.each<[string, Reply["status"], boolean]>([
+    ["not while the reply is written", "streaming", false],
+    ["once the reply is done", "done", true],
+  ])("shows the recommended games %s", (_, status, shown) => {
+    renderReply({
+      text: "Azul plays in 30 minutes.",
+      recommendations: { games: [azul], total: 1, relaxed: [] },
+      status,
+    });
+
+    expect(screen.queryByRole("list", { name: "Recommended games" }) !== null).toBe(shown);
   });
 
   it("lists the lookups, in order", () => {
