@@ -184,8 +184,8 @@ async def _update_unless_ingesting(
     session: AsyncSession, rulebook: Rulebook, changes: dict[str, str | None], queue: bool = True
 ) -> Rulebook:
     # While it's queued or being ingested, a new job or new Markdown would race the one running.
-    # The status is checked in the same statement that sets it, so two requests at once can't
-    # both pass: the second waits for the first's row lock, then sees its status.
+    # The status is checked in the same statement that writes the change, so two requests at once
+    # can't both pass: the second waits for the first's row lock, then sees its status.
     status = {"status": RulebookStatus.UPLOADED, "error": None} if queue else {}
     changed = await session.scalar(
         update(Rulebook)

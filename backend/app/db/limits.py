@@ -22,6 +22,7 @@ def fits_integer(value: int) -> bool:
 
 
 def clamp_integer(value: int) -> int:
-    """The value brought within an `integer` column's range, to compare a column with: a
-    number past either end compares the same as that end with every value the column holds."""
+    """The value brought within an `integer` column's range, so a column can be compared with it
+    without an error. A number past an end becomes that end, so a comparison gives the same result
+    as with the number itself, except against a value stored at that very end."""
     return min(max(value, INT_MIN), INT_MAX)

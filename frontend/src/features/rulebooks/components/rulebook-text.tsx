@@ -116,9 +116,9 @@ function MarkdownForm({
     >
       <p id={`${id}-help`} className="text-muted-foreground text-sm">
         Fix what the model misread, then save: the rulebook is indexed again from your text, with no
-        model call. Each <code className="whitespace-nowrap">&lt;!-- page N --&gt;</code> line marks
-        where a page starts, and chats cite pages from them, so keep each one as it is, alone on its
-        line.
+        model call, unless pages are left for Retry to read. Each{" "}
+        <code className="whitespace-nowrap">&lt;!-- page N --&gt;</code> line marks where a page
+        starts, and chats cite pages from them, so keep each one as it is, alone on its line.
       </p>
       {unread.length > 0 && (
         <p id={`${id}-unread`} className="text-sm">
