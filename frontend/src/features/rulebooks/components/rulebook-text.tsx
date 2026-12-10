@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { replaceInRulebookLists, rulebookMarkdownQuery } from "@/features/rulebooks/api/queries";
-import { blankPages, firstWrongPage } from "@/features/rulebooks/utils/markdown";
+import { firstWrongPage } from "@/features/rulebooks/utils/markdown";
 import { pagesText } from "@/features/rulebooks/utils/pages";
 import { isIngesting } from "@/features/rulebooks/utils/status";
 import { showSaveErrors } from "@/lib/forms";
@@ -43,8 +43,18 @@ function markdownSchema(pageCount: number) {
 /**
  * The rulebook's Markdown as a field, with Save and Discard changes. A save queues the rulebook
  * to be ingested from the text, with no model call; while it's ingested the text can't be edited.
+ * A failed parse's pages from `unreadFrom` on were never read: a save leaves the empty ones at the
+ * end for Retry, and the rulebook stays failed.
  */
-function MarkdownForm({ rulebook, markdown }: { rulebook: RulebookRead; markdown: string }) {
+function MarkdownForm({
+  rulebook,
+  markdown,
+  unreadFrom,
+}: {
+  rulebook: RulebookRead;
+  markdown: string;
+  unreadFrom: number | null;
+}) {
   const id = useId();
   const queryClient = useQueryClient();
   const ingesting = isIngesting(rulebook);
@@ -63,24 +73,35 @@ function MarkdownForm({ rulebook, markdown }: { rulebook: RulebookRead; markdown
           body: { markdown: text },
         }),
       ),
-    onSuccess: (queued, text) => {
+    onSuccess: (saved, text) => {
+      const { queryKey } = rulebookMarkdownQuery(rulebook.id);
       // The saved text is no longer an edit: without this the field stays marked as typed over,
       // and keeps it over the text a later parse writes.
       form.reset({ markdown: text }, { keepDirtyValues: false });
-      queryClient.setQueryData(rulebookMarkdownQuery(rulebook.id).queryKey, { markdown: text });
-      replaceInRulebookLists(queryClient, queued);
+      queryClient.setQueryData(queryKey, (stored) => stored && { ...stored, markdown: text });
+      if (saved.status === "failed") {
+        // Pages are left for Retry: ask which, since only the backend knows where it cut the text.
+        void queryClient.invalidateQueries({ queryKey });
+      }
+      replaceInRulebookLists(queryClient, saved);
     },
     onError: (error) => showSaveErrors(form, error),
   });
 
-  // A failed parse's pages it never reached, or couldn't read, come with empty lines.
-  const blank = rulebook.status === "failed" ? blankPages(markdown) : [];
+  // Only while it's failed: once Retry queues it, the pages are being read.
+  const unread =
+    rulebook.status === "failed" && unreadFrom !== null
+      ? Array.from(
+          { length: rulebook.page_count - unreadFrom + 1 },
+          (_, index) => unreadFrom + index,
+        )
+      : [];
 
   const { errors, isDirty } = form.formState;
   const message = errors.markdown?.message ?? errors.root?.save?.message;
   const describedBy = [
     `${id}-help`,
-    blank.length > 0 && `${id}-blank`,
+    unread.length > 0 && `${id}-unread`,
     ingesting && `${id}-ingesting`,
     message && `${id}-error`,
   ]
@@ -99,10 +120,11 @@ function MarkdownForm({ rulebook, markdown }: { rulebook: RulebookRead; markdown
         where a page starts, and chats cite pages from them, so keep each one as it is, alone on its
         line.
       </p>
-      {blank.length > 0 && (
-        <p id={`${id}-blank`} className="text-sm">
-          No text yet on {pagesText(blank)}. Type it in from the PDF and save, or use Retry to read
-          them. Parse again reads every page from the start.
+      {unread.length > 0 && (
+        <p id={`${id}-unread`} className="text-sm">
+          Not read yet: {pagesText(unread)}. Type in what you can from the PDF and save, then use
+          Retry to read the empty pages after the last one you typed. Parse again reads every page
+          from the start.
         </p>
       )}
       {ingesting && (
@@ -189,5 +211,11 @@ export function RulebookText({ rulebook }: { rulebook: RulebookRead }) {
       </p>
     );
   }
-  return <MarkdownForm rulebook={rulebook} markdown={text.data.markdown} />;
+  return (
+    <MarkdownForm
+      rulebook={rulebook}
+      markdown={text.data.markdown}
+      unreadFrom={text.data.unread_from}
+    />
+  );
 }

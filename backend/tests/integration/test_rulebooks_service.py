@@ -20,6 +20,7 @@ from app.services.rulebooks import (
     RulebookTooLargeError,
     add_rulebook,
     delete_rulebook,
+    first_unread_page,
     get_rulebook,
     list_rulebooks,
     markdown_to_edit,
@@ -356,6 +357,29 @@ async def test_markdown_to_edit_fills_in_the_pages_a_failed_parse_did_not_reach(
     assert markdown_to_edit(rulebook) == to_edit
 
 
+@pytest.mark.parametrize(
+    ("markdown", "status", "unread_from"),
+    [
+        (TWO_PAGES, RulebookStatus.READY, None),
+        (TWO_PAGES, RulebookStatus.FAILED, None),
+        (FIRST_PAGE, RulebookStatus.FAILED, 2),
+        (None, RulebookStatus.FAILED, 1),
+        (FIRST_PAGE, RulebookStatus.PROCESSING, None),
+    ],
+    ids=["ready", "failed after its parse", "failed on page 2", "failed on page 1", "parsing"],
+)
+async def test_first_unread_page_is_where_a_failed_parse_stopped(
+    db_session: AsyncSession,
+    tmp_path: Path,
+    markdown: str | None,
+    status: RulebookStatus,
+    unread_from: int | None,
+) -> None:
+    rulebook = await add_parsed_rulebook(db_session, tmp_path, markdown, status)
+
+    assert first_unread_page(rulebook) == unread_from
+
+
 async def test_update_markdown_replaces_it_and_marks_the_rulebook_to_be_ingested(
     db_session: AsyncSession, tmp_path: Path
 ) -> None:
@@ -420,6 +444,52 @@ async def test_update_markdown_takes_the_pages_a_failed_parse_did_not_reach_type
 
     await db_session.refresh(rulebook)
     assert (rulebook.markdown, rulebook.status) == (TWO_PAGES, RulebookStatus.UPLOADED)
+
+
+@pytest.mark.parametrize(
+    ("stored", "edited", "kept"),
+    [
+        (
+            FIRST_PAGE,
+            "<!-- page 1 -->\n\n# Set-up\n\n<!-- page 2 -->\n",
+            "<!-- page 1 -->\n\n# Set-up\n",
+        ),
+        (None, "<!-- page 1 -->\n\n<!-- page 2 -->\n", None),
+    ],
+    ids=["page 1 corrected", "nothing typed in"],
+)
+async def test_update_markdown_keeps_a_failed_rulebook_failed_with_its_unread_pages_left_to_read(
+    db_session: AsyncSession, tmp_path: Path, stored: str | None, edited: str, kept: str | None
+) -> None:
+    # Saving is free: the model reads the empty pages at the end when Retry asks for them.
+    rulebook = await add_parsed_rulebook(
+        db_session, tmp_path, stored, RulebookStatus.FAILED, "page 2 couldn't be read"
+    )
+
+    await update_markdown(db_session, rulebook, edited)
+
+    await db_session.refresh(rulebook)
+    assert (rulebook.markdown, rulebook.status, rulebook.error) == (
+        kept,
+        RulebookStatus.FAILED,
+        "page 2 couldn't be read",
+    )
+    assert first_unread_page(rulebook) == (2 if kept else 1)
+
+
+async def test_update_markdown_rejects_unread_pages_left_to_read_once_queued_after_loading(
+    db_session: AsyncSession, tmp_path: Path
+) -> None:
+    rulebook = await add_parsed_rulebook(db_session, tmp_path, FIRST_PAGE, RulebookStatus.FAILED)
+    await start_ingestion_elsewhere(db_session, rulebook)
+
+    with pytest.raises(RulebookQueuedError, match="already queued or being ingested"):
+        await update_markdown(
+            db_session, rulebook, "<!-- page 1 -->\n\n# Set-up\n\n<!-- page 2 -->\n"
+        )
+
+    await db_session.refresh(rulebook)
+    assert (rulebook.markdown, rulebook.status) == (FIRST_PAGE, RulebookStatus.PROCESSING)
 
 
 @pytest.mark.parametrize(

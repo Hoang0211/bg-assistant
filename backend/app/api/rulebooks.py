@@ -2,7 +2,7 @@ from fastapi import APIRouter, UploadFile, status
 from fastapi.responses import FileResponse
 
 from app.api.deps import IngestionWorkerDep, SessionDep, UploadDirDep
-from app.db.models import Rulebook
+from app.db.models import Rulebook, RulebookStatus
 from app.schemas.rulebooks import (
     ParseReportRead,
     RulebookIngest,
@@ -111,10 +111,13 @@ async def delete_rulebook(rulebook_id: int, session: SessionDep, upload_dir: Upl
 @router.get("/rulebooks/{rulebook_id}/markdown")
 async def get_rulebook_markdown(rulebook_id: int, session: SessionDep) -> RulebookMarkdown:
     """Return the rulebook's Markdown, or null while a parse is still to come; a failed parse's
-    has an empty line for each page it didn't reach."""
+    has an empty line for each page it didn't reach, from `unread_from` on."""
     rulebook = await rulebooks_service.get_rulebook(session, rulebook_id)
 
-    return RulebookMarkdown(markdown=rulebooks_service.markdown_to_edit(rulebook))
+    return RulebookMarkdown(
+        markdown=rulebooks_service.markdown_to_edit(rulebook),
+        unread_from=rulebooks_service.first_unread_page(rulebook),
+    )
 
 
 @router.put("/rulebooks/{rulebook_id}/markdown")
@@ -124,10 +127,15 @@ async def update_rulebook_markdown(
     session: SessionDep,
     worker: IngestionWorkerDep,
 ) -> RulebookRead:
-    """Replace the rulebook's Markdown and queue it, so its chunks are rebuilt from it for free."""
+    """Replace the rulebook's Markdown and queue it, so its chunks are rebuilt from it for free.
+
+    A failed parse's unread pages left empty at the end aren't stored: the rulebook stays failed,
+    unqueued, for Retry to read them.
+    """
     rulebook = await rulebooks_service.get_rulebook(session, rulebook_id)
     rulebook = await rulebooks_service.update_markdown(session, rulebook, data.markdown)
-    worker.enqueue(rulebook.id)
+    if rulebook.status == RulebookStatus.UPLOADED:
+        worker.enqueue(rulebook.id)
     game = await games_service.get_game(session, rulebook.game_id)
 
     return _to_read(rulebook, game.name)

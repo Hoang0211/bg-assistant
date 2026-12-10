@@ -50,10 +50,13 @@ class RulebookMarkdown(BaseModel):
     """A rulebook's Markdown, with a `<!-- page N -->` line before each page.
 
     Null while a parse is still to come. A failed rulebook whose parse never finished has the
-    pages it has, and an empty line for each page left, to type in.
+    pages it has, and an empty line for each page left, to type in or have Retry read.
     """
 
     markdown: str | None
+    # The first page the parse never read, so `unread_from` to the last are the ones Retry
+    # reads; null when every page was read or the rulebook isn't failed.
+    unread_from: int | None
 
 
 class RulebookMarkdownUpdate(BaseModel):

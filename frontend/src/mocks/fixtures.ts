@@ -193,6 +193,9 @@ export const rulebookMarkdown: Record<number, string> = {
   ]),
 };
 
+/** The first page a failed parse never read, by rulebook id: Azul's stopped on page 3. */
+export const rulebookUnreadFrom: Record<number, number> = { 4: 3 };
+
 function card(game: GameRead): GameCard {
   return {
     id: game.id,

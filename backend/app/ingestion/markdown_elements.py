@@ -159,3 +159,20 @@ def with_every_page(stored: str | None, page_count: int) -> str:
     for page in range(done + 1, page_count + 1):
         markdown = with_page(markdown, page, "")
     return markdown
+
+
+def without_unread_end(markdown: str, first_unread: int) -> str:
+    """The Markdown cut before its empty pages at the end, from `first_unread` on: the pages no
+    parse has read are kept for one to read, unless text was typed under them. Pages before
+    `first_unread` were read, so they stay even when empty."""
+    pages = split_pages(markdown)
+    typed = [page for page, text in pages.items() if page >= first_unread and text.strip()]
+    last = max([first_unread - 1, *typed])
+    if last + 1 not in pages:
+        return markdown
+    kept: list[str] = []
+    for line in markdown.splitlines(keepends=True):
+        if _page_number(line) == last + 1:
+            break
+        kept.append(line)
+    return f"{''.join(kept).rstrip()}\n" if last else ""

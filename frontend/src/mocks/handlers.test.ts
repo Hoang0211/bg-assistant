@@ -215,7 +215,7 @@ describe("rulebooks", () => {
   );
 
   it("answer null Markdown for a rulebook waiting to be parsed", async () => {
-    expect(await markdownOf(2)).toEqual({ markdown: null });
+    expect(await markdownOf(2)).toEqual({ markdown: null, unread_from: null });
   });
 
   it("answer a Markdown save and an ingest with the rulebook queued again", async () => {
@@ -243,12 +243,6 @@ describe("rulebooks", () => {
       }),
     );
   }
-
-  it("take a failed parse's Markdown finished by hand, as the backend does", async () => {
-    const finished = rulebookMarkdown[4].replace("<!-- page 3 -->", "<!-- page 3 -->\n\nScoring.");
-
-    expect(await saveMarkdown(4, finished)).toMatchObject({ id: 4, status: "uploaded" });
-  });
 
   it("refuse a Markdown save for a rulebook already queued, as the backend does", async () => {
     await expect(saveMarkdown(5, "<!-- page 1 -->\n<!-- page 2 -->\n")).rejects.toMatchObject({

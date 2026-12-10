@@ -6,7 +6,7 @@ import type {
   RulebookUpdate,
 } from "@/api/types";
 import { firstWrongPage } from "@/features/rulebooks/utils/markdown";
-import { games, rulebookMarkdown, rulebooks } from "@/mocks/fixtures";
+import { games, rulebookMarkdown, rulebooks, rulebookUnreadFrom } from "@/mocks/fixtures";
 import { samplePdf } from "@/mocks/pdf";
 import {
   invalidBody,
@@ -162,7 +162,10 @@ export const rulebookHandlers = {
     unreachable: http.delete(one, () => HttpResponse.error()),
   },
   markdown: {
-    /** The fixture Markdown, and null for a rulebook waiting to be parsed. */
+    /**
+     * The fixture Markdown, null for a rulebook waiting to be parsed, and where a failed parse's
+     * unread pages start.
+     */
     ok: http.get(markdown, ({ params }) => {
       const rulebook = findRulebook(params.rulebookId);
       if (!rulebook) {
@@ -170,6 +173,7 @@ export const rulebookHandlers = {
       }
       return HttpResponse.json<RulebookMarkdown>({
         markdown: rulebookMarkdown[rulebook.id] ?? null,
+        unread_from: rulebookUnreadFrom[rulebook.id] ?? null,
       });
     }),
     notFound: http.get(markdown, ({ params }) => rulebookNotFound(params.rulebookId)),
@@ -194,6 +198,13 @@ export const rulebookHandlers = {
         return queueAgain(rulebook.id);
       },
     ),
+    /** A failed parse's save that leaves unread pages for Retry: the rulebook as it was, failed. */
+    leftToRetry: http.put(markdown, ({ params }) => {
+      const rulebook = findRulebook(params.rulebookId);
+      return rulebook
+        ? HttpResponse.json<RulebookRead>(rulebook)
+        : rulebookNotFound(params.rulebookId);
+    }),
     missingPage: http.put(markdown, ({ params }) =>
       missingPage(findRulebook(params.rulebookId)?.page_count ?? 1),
     ),

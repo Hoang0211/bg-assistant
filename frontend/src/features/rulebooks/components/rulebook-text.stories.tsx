@@ -60,12 +60,12 @@ export const Ingesting: Story = {
   },
 };
 
-/** The parse failed on page 3: the pages read, and a line to type in each page left. */
+/** The parse failed on page 3: the pages read, and a line for each page it never read. */
 export const FailedParse: Story = {
   args: { rulebook: fixture("azul-rules.pdf") },
   async play({ canvas }) {
     await expect(await canvas.findByRole("textbox", { name: "Rulebook text" })).toBeVisible();
-    await expect(canvas.getByText(/No text yet on pages 3 to 8\./)).toBeVisible();
+    await expect(canvas.getByText(/Not read yet: pages 3 to 8\./)).toBeVisible();
   },
 };
 

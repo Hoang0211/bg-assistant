@@ -174,12 +174,15 @@ export interface paths {
         /**
          * Get Rulebook Markdown
          * @description Return the rulebook's Markdown, or null while a parse is still to come; a failed parse's
-         *     has an empty line for each page it didn't reach.
+         *     has an empty line for each page it didn't reach, from `unread_from` on.
          */
         get: operations["get_rulebook_markdown_api_rulebooks__rulebook_id__markdown_get"];
         /**
          * Update Rulebook Markdown
          * @description Replace the rulebook's Markdown and queue it, so its chunks are rebuilt from it for free.
+         *
+         *     A failed parse's unread pages left empty at the end aren't stored: the rulebook stays failed,
+         *     unqueued, for Retry to read them.
          */
         put: operations["update_rulebook_markdown_api_rulebooks__rulebook_id__markdown_put"];
         post?: never;
@@ -753,11 +756,13 @@ export interface components {
          * @description A rulebook's Markdown, with a `<!-- page N -->` line before each page.
          *
          *     Null while a parse is still to come. A failed rulebook whose parse never finished has the
-         *     pages it has, and an empty line for each page left, to type in.
+         *     pages it has, and an empty line for each page left, to type in or have Retry read.
          */
         RulebookMarkdown: {
             /** Markdown */
             markdown: string | null;
+            /** Unread From */
+            unread_from: number | null;
         };
         /**
          * RulebookMarkdownUpdate
