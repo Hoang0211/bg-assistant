@@ -1,10 +1,11 @@
+import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import BaseMessage, HumanMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver, CheckpointTuple
 from sqlalchemy import select
@@ -24,7 +25,15 @@ from app.chat.state import ChatState
 from app.chat.streaming import ClarificationEvent, DoneEvent, ErrorEvent, RouteEvent
 from app.config import get_settings
 from app.db.models import Conversation
-from app.llm.base import ChatReply, ContextTooLongError, ToolCall, Usage
+from app.llm.base import (
+    ChatReply,
+    ContextTooLongError,
+    ReasoningEffort,
+    TextHandler,
+    Tool,
+    ToolCall,
+    Usage,
+)
 from app.llm.fake import FakeLLMProvider, Reply
 from app.services.conversations import (
     ConversationNotFoundError,
@@ -496,6 +505,64 @@ async def test_send_message_still_ends_with_done_when_pruning_the_checkpoints_fa
 
     assert events[-1] == DoneEvent()
     assert f"could not prune the checkpoints of conversation {conversation.id}" in caplog.text
+
+
+class _StallingLLM(FakeLLMProvider):
+    """Routes the message to the short reply, writes its first word, then waits until the run
+    is stopped."""
+
+    def __init__(self) -> None:
+        super().__init__([RouteChoice(route="other")])
+        self.writing = asyncio.Event()
+
+    async def chat(
+        self,
+        model: str,
+        instructions: str,
+        messages: Sequence[BaseMessage],
+        tools: Sequence[Tool],
+        max_output_tokens: int,
+        reasoning_effort: ReasoningEffort,
+        on_text: TextHandler,
+        web_search: bool = False,
+    ) -> ChatReply:
+        on_text("When ")
+        self.writing.set()
+        await asyncio.Event().wait()
+        raise AssertionError("a stopped run never gets here")
+
+
+async def test_send_message_stopped_mid_reply_keeps_the_message_and_lets_the_next_one_run(
+    db_session: AsyncSession, database_url: str
+) -> None:
+    conversation = await _add_conversation(db_session)
+    llm = _StallingLLM()
+
+    async def run(graph: ChatGraph) -> None:
+        context = chat_context(llm)
+        async for _ in send_message(db_session, graph, conversation, "How do I set up?", context):
+            pass
+
+    async with postgres_graph(database_url) as graph:
+        # Cancelled as the API cancels it when the client goes, such as when the user stops it.
+        stopped = asyncio.create_task(run(graph))
+        await asyncio.wait_for(llm.writing.wait(), timeout=10)
+        stopped.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await stopped
+
+        events = await _sent(
+            db_session, graph, conversation, "Hi!", RouteChoice(route="other"), "Hello!"
+        )
+        state = await graph.aget_state(thread_config(conversation.id))
+
+    assert events[-1] == DoneEvent()
+    # The stopped reply saved nothing; its message stays, so the model sees it went unanswered.
+    assert [(type(m).__name__, m.text) for m in state.values["messages"]] == [
+        ("HumanMessage", "How do I set up?"),
+        ("HumanMessage", "Hi!"),
+        ("AIMessage", "Hello!"),
+    ]
 
 
 async def test_send_message_answers_the_tool_calls_its_failed_run_left_open(

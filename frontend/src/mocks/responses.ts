@@ -9,9 +9,17 @@ export function url(path: string): string {
 /**
  * A resolver whose answer starts but never finishes: the headers arrive, the body never ends. The
  * client's timeout only covers the start of an answer, so the UI's loading state stays on screen.
+ * Once the request is aborted, reading the body fails, as with a real fetch.
  */
 export function staysLoading(contentType = "application/json") {
-  return () => new HttpResponse(new ReadableStream(), { headers: { "Content-Type": contentType } });
+  return ({ request }: { request: Request }) => {
+    const body = new ReadableStream({
+      start(controller) {
+        request.signal.addEventListener("abort", () => controller.error(request.signal.reason));
+      },
+    });
+    return new HttpResponse(body, { headers: { "Content-Type": contentType } });
+  };
 }
 
 /** A resolver that never answers at all, so the client's timeout fires after `REQUEST_TIMEOUT_MS`. */

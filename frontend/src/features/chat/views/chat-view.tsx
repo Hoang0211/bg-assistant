@@ -37,20 +37,23 @@ interface Sending {
  * The game is chosen only before the first message (see `ScopeSelector`): after that, the
  * assistant changes it when the user names another. While a reply is written, Send is off: two
  * replies at once would each start from the same saved state, and the one saved last would drop
- * the other's messages. Once the reply ends, the chat is fetched again, so its saved messages and
- * game take the live reply's place; a failed reply leaves its error.
+ * the other's messages; Stop takes its place. Once the reply ends, the chat is fetched again, so
+ * its saved messages and game take the live reply's place; a failed reply leaves its error, and a
+ * stopped one a note that it wasn't saved, since the backend's run stops before saving it.
  */
 function Chat({ detail }: { detail: ConversationDetail | null }) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { reply, stream, clear } = useReplyStream();
+  const { reply, stream, stop, clear } = useReplyStream();
   const [sending, setSending] = useState<Sending | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  const [stopped, setStopped] = useState(false);
   const [newScope, setNewScope] = useState<ChatScope>({ game_id: null, expansion_ids: [] });
   const { ref: messagesArea, atEnd, scrollToEnd } = useFollowEnd<HTMLElement>();
 
   async function send(text: string) {
     setFailure(null);
+    setStopped(false);
     // A new chat is started with its first message, which titles it; a failure throws to the form.
     const conversationId =
       detail?.id ??
@@ -70,6 +73,7 @@ function Chat({ detail }: { detail: ConversationDetail | null }) {
     }
     await queryClient.invalidateQueries({ queryKey: conversationQuery(conversationId).queryKey });
     setFailure(ended.status === "failed" ? ended.error : null);
+    setStopped(ended.status === "stopped");
     setSending(null);
     clear();
   }
@@ -127,6 +131,11 @@ function Chat({ detail }: { detail: ConversationDetail | null }) {
               <AlertDescription>{failure}</AlertDescription>
             </Alert>
           )}
+          {stopped && (
+            <p role="status" className="text-muted-foreground text-sm">
+              You stopped the reply, so it wasn&apos;t saved.
+            </p>
+          )}
         </section>
         {!atEnd && (
           <Button
@@ -142,9 +151,10 @@ function Chat({ detail }: { detail: ConversationDetail | null }) {
       </div>
 
       <MessageForm
-        disabled={busy}
+        replying={busy}
         placeholder={question ? "Answer the question, or ask something else" : "Ask a question"}
         onSend={send}
+        onStop={stop}
       />
     </div>
   );

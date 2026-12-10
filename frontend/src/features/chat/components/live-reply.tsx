@@ -9,7 +9,7 @@ import type { Reply } from "@/features/chat/utils/reply";
  * A reply as it's written: the lookups the agent makes until the answer's text starts, the answer
  * so far, "Working…" under it until the reply ends (through pauses such as a web search), and why
  * it failed if it did. Recommended games show once the reply is done, after why each was picked
- * rather than before. A question it stops on is shown by the chat, after it. Its citations open its
+ * rather than before, and never for a reply stopped or failed, which isn't saved. A question it stops on is shown by the chat, after it. Its citations open its
  * own excerpts, then `earlierCitations`, the excerpts of the chat's saved messages.
  */
 export function LiveReply({
@@ -36,7 +36,7 @@ export function LiveReply({
         text={reply.text}
         citations={[...reply.citations, ...earlierCitations]}
         webSources={reply.webSources}
-        recommendations={streaming ? null : reply.recommendations}
+        recommendations={reply.status === "done" ? reply.recommendations : null}
       />
       {streaming && (
         <p role="status" className="text-muted-foreground animate-pulse text-sm">

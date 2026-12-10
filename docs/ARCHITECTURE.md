@@ -54,7 +54,7 @@ bg-assistant/
 │  │  ├─ schemas/         Pydantic request and response models
 │  │  ├─ services/        games.py (game CRUD and the expansion rules), rulebooks.py (rulebook CRUD
 │  │  │                   and file storage), conversations.py (create, list, rename, delete
-│  │  │                   and cap conversations, set their game, send a message, and what one
+│  │  │                   and cap conversations, send a message, and what one
 │  │  │                   shows when opened again); the API routes call these
 │  │  ├─ llm/             base.py (LLMProvider protocol), openai.py, fake.py
 │  │  ├─ ingestion/       pdf_info.py (PyMuPDF: readable check, page count, page images, text
@@ -207,6 +207,7 @@ START → router ─┬─ recommendation → extract_filters ─(no player coun
 - `POST /api/chat/{id}/messages {text}`:
   - If the conversation waits on a question, the text is its answer (`Command(resume=text)`); otherwise it's a new message. Having one endpoint means a new message can never leave the agent's question unanswered, which OpenAI would reject in every later request.
   - A missing conversation is a 404, sent before the stream starts.
+  - When the client goes (the user presses Stop, or leaves the chat), Starlette cancels the stream, and with it the run and its model call. The node that was running saves nothing, and the user's message, saved when the run started, stays: the next message comes after it, and the UI says the stopped reply wasn't saved.
   - The events, each a model with a `type` field (`ChatEvent` in `streaming.py`): `route`, `token`, `tool_call` (lookups only), `clarification` (question, options and `multiple`, then `done`), `citations`, `recommendations`, `web_sources`, `done`, `error`.
   - A failed run, or a failure before it starts (reading the saved state, marking the conversation used), ends with `error` instead of `done`: "This chat is too long to continue. Start a new chat." for OpenAI's context-length error (`ContextTooLongError`), otherwise "Something went wrong. Try again.", with the error logged. A stream that ends with neither was cut off. A run that fails between a tool call and its result (a search whose model can't load, a dropped connection) leaves the call unanswered, which OpenAI refuses in every later request; the next message is sent after a "Not run" result for each such call. A reply cut off before it finished (such as at its output cap) is logged, and when the turn ends with its text, the code adds "(This answer was cut short. Try asking again.)", so the user doesn't take part of an answer for all of it.
 

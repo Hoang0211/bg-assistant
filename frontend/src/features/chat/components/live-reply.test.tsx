@@ -28,6 +28,7 @@ describe("LiveReply", () => {
     ["while text is written", { text: "When" }, true],
     ["not once the reply is done", { text: "When a 7", status: "done" }, false],
     ["not once the reply has failed", { status: "failed", error: "No." }, false],
+    ["not once the reply is stopped", { text: "When a 7", status: "stopped" }, false],
   ])("says it's working %s", (_, fields, working) => {
     renderReply(fields);
 
@@ -37,6 +38,8 @@ describe("LiveReply", () => {
   it.each<[string, Reply["status"], boolean]>([
     ["not while the reply is written", "streaming", false],
     ["once the reply is done", "done", true],
+    ["not for a reply stopped", "stopped", false],
+    ["not for a reply failed", "failed", false],
   ])("shows the recommended games %s", (_, status, shown) => {
     renderReply({
       text: "Azul plays in 30 minutes.",

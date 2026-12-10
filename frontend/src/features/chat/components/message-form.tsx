@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { SendHorizontal } from "lucide-react";
+import { SendHorizontal, Square } from "lucide-react";
 import { useId } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -14,17 +14,19 @@ const schema = z.object({ text: z.string().trim().min(1, "Write a message first.
 /**
  * The box for a message, sent with Send or Enter (Shift+Enter starts a new line). It empties as
  * the message is sent; if `onSend` throws, such as when the chat couldn't be started, the message
- * comes back with the error above it. `disabled` turns Send off while a reply is written, but
- * leaves the box to type in.
+ * comes back with the error above it. While `replying`, Stop takes Send's place, and the box can
+ * still be typed in.
  */
 export function MessageForm({
-  disabled,
+  replying,
   placeholder,
   onSend,
+  onStop,
 }: {
-  disabled: boolean;
+  replying: boolean;
   placeholder: string;
   onSend: (text: string) => Promise<void>;
+  onStop: () => void;
 }) {
   const id = useId();
   const form = useForm({ resolver: zodResolver(schema), defaultValues: { text: "" } });
@@ -60,16 +62,23 @@ export function MessageForm({
             // Not while an input method is still composing a character, which Enter confirms.
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
-              if (!disabled) {
+              if (!replying) {
                 void onSubmit();
               }
             }
           }}
         />
-        <Button type="submit" disabled={disabled || form.formState.isSubmitting}>
-          <SendHorizontal aria-hidden="true" />
-          Send
-        </Button>
+        {replying ? (
+          <Button type="button" variant="outline" onClick={onStop}>
+            <Square aria-hidden="true" />
+            Stop
+          </Button>
+        ) : (
+          <Button type="submit" disabled={form.formState.isSubmitting}>
+            <SendHorizontal aria-hidden="true" />
+            Send
+          </Button>
+        )}
       </div>
     </form>
   );

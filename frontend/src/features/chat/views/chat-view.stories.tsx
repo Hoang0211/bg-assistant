@@ -100,7 +100,7 @@ export const Streaming: Story = {
   async play({ canvas, userEvent }) {
     await sendMessage({ canvas, userEvent }, "What happens on a 7?");
     await expect(await canvas.findByText('Looking up the game "catan"')).toBeVisible();
-    await expect(canvas.getByRole("button", { name: "Send" })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Stop" })).toBeVisible();
 
     await waitFor(
       () => expect(canvas.getByRole("button", { name: "Send" })).toBeEnabled(),
@@ -168,6 +168,27 @@ export const FailedReply: Story = {
     );
     await expect(canvas.getByText("What happens on a 7?")).toBeVisible();
     await expect(canvas.getByRole("alert")).toHaveTextContent("Something went wrong. Try again.");
+  },
+};
+
+/**
+ * A reply stopped while it's written: the chat fetched again, with the message the backend saved,
+ * and a note that the reply wasn't.
+ */
+export const Stopped: Story = {
+  beforeEach({ msw }) {
+    msw.use(chatHandlers.get.savesReply("What happens on a 7?"));
+  },
+  async play({ canvas, userEvent }) {
+    await sendMessage({ canvas, userEvent }, "What happens on a 7?");
+    await canvas.findByText('Looking up the game "catan"');
+    await userEvent.click(canvas.getByRole("button", { name: "Stop" }));
+
+    await expect(
+      await canvas.findByText("You stopped the reply, so it wasn't saved.", {}, REPLY_DONE),
+    ).toBeVisible();
+    await expect(canvas.getByText("What happens on a 7?")).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Send" })).toBeEnabled();
   },
 };
 

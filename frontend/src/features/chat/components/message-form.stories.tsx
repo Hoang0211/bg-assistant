@@ -5,7 +5,12 @@ import { MessageForm } from "@/features/chat/components/message-form";
 const meta = {
   title: "Chat/Components/MessageForm",
   component: MessageForm,
-  args: { disabled: false, placeholder: "Ask a question", onSend: fn(() => Promise.resolve()) },
+  args: {
+    replying: false,
+    placeholder: "Ask a question",
+    onSend: fn(() => Promise.resolve()),
+    onStop: fn(),
+  },
 } satisfies Meta<typeof MessageForm>;
 
 export default meta;
@@ -30,10 +35,11 @@ export const Empty: Story = {
   },
 };
 
-/** While a reply is written: the box can be typed in, but Send is off. */
-export const Disabled: Story = {
-  args: { disabled: true },
-  async play({ canvas }) {
-    await expect(canvas.getByRole("button", { name: "Send" })).toBeDisabled();
+/** While a reply is written: the box can be typed in, and Stop takes Send's place. */
+export const Replying: Story = {
+  args: { replying: true },
+  async play({ args, canvas, userEvent }) {
+    await userEvent.click(canvas.getByRole("button", { name: "Stop" }));
+    await expect(args.onStop).toHaveBeenCalledOnce();
   },
 };

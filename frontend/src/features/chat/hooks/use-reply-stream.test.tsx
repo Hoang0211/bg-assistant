@@ -20,6 +20,29 @@ async function streamed() {
   return { ended: ended as Reply | null, reply: result.current.reply };
 }
 
+/**
+ * A fetch whose reply has written "When" and goes on, failing its body's reading once its signal
+ * aborts, as a real fetch does and MSW doesn't. Returns the signal it was given, once sent.
+ */
+function stubStreamingFetch() {
+  const sent: { signal?: AbortSignal } = {};
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>((_, init) => {
+      const signal = init?.signal ?? undefined;
+      sent.signal = signal;
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('data: {"type":"token","text":"When"}\n\n'));
+          signal?.addEventListener("abort", () => controller.error(signal.reason));
+        },
+      });
+      return Promise.resolve(new Response(body));
+    }),
+  );
+  return sent;
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });
@@ -94,23 +117,7 @@ describe("useReplyStream", () => {
   });
 
   it("stops the reply when the chat is left while it's written, resolving with null", async () => {
-    // A real fetch, unlike MSW, fails the body's reading once its signal aborts.
-    let signal: AbortSignal | undefined;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn<typeof fetch>((_, init) => {
-        signal = init?.signal ?? undefined;
-        const body = new ReadableStream<Uint8Array>({
-          start(controller) {
-            controller.enqueue(
-              new TextEncoder().encode('data: {"type":"token","text":"When"}\n\n'),
-            );
-            signal?.addEventListener("abort", () => controller.error(signal?.reason));
-          },
-        });
-        return Promise.resolve(new Response(body));
-      }),
-    );
+    const sent = stubStreamingFetch();
     const { result, unmount } = renderHook(() => useReplyStream());
 
     const stream = result.current.stream(3, "Hi");
@@ -118,6 +125,29 @@ describe("useReplyStream", () => {
     unmount();
 
     expect(await stream).toBeNull();
-    expect(signal?.aborted).toBe(true);
+    expect(sent.signal?.aborted).toBe(true);
+  });
+
+  it("stops the reply before the backend answers, resolving with it stopped", async () => {
+    server.use(chatHandlers.send.loading);
+    const { result } = renderHook(() => useReplyStream());
+
+    const stream = result.current.stream(3, "Hi");
+    act(() => result.current.stop());
+
+    expect(await stream).toMatchObject({ text: "", status: "stopped", error: null });
+  });
+
+  it("stops the reply while it's written, resolving with what it wrote, stopped", async () => {
+    const sent = stubStreamingFetch();
+    const { result } = renderHook(() => useReplyStream());
+
+    const stream = result.current.stream(3, "Hi");
+    await waitFor(() => expect(result.current.reply?.text).toBe("When"));
+    act(() => result.current.stop());
+
+    expect(await stream).toMatchObject({ text: "When", status: "stopped", error: null });
+    await waitFor(() => expect(result.current.reply?.status).toBe("stopped"));
+    expect(sent.signal?.aborted).toBe(true);
   });
 });

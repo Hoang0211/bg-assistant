@@ -16,7 +16,8 @@ export interface Reply {
   recommendations: RecommendationResult | null;
   /** A question the reply stopped on; the next message answers it. */
   question: ChatQuestion | null;
-  status: "streaming" | "done" | "failed";
+  /** Stopped: the user stopped it, so the backend saved none of it. */
+  status: "streaming" | "done" | "failed" | "stopped";
   /** Why it failed, for the user. */
   error: string | null;
 }

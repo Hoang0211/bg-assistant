@@ -167,7 +167,7 @@ describe("ChatView", () => {
     expect(hrefsOf("[Catan p. 8]")).toEqual(["/rulebooks/1?page=8", "/rulebooks/1?page=8"]);
   });
 
-  it("turns Send off while a reply is written, then shows the chat saved", async () => {
+  it("offers Stop in Send's place while a reply is written, then shows the chat saved", async () => {
     // A short reply: a question.
     server.use(chatHandlers.send.clarification);
     const loads = loadsOf(ROBBER);
@@ -177,9 +177,25 @@ describe("ChatView", () => {
     send("And on a 2?");
 
     expect(await screen.findByText("And on a 2?")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
     // The mock saves nothing, so the chat fetched again no longer has the message.
     await waitFor(() => expect(screen.queryByText("And on a 2?")).not.toBeInTheDocument());
+    expect(loads.count).toBe(2);
+    expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+  });
+
+  it("stops the reply with Stop, then shows the chat saved and that the reply wasn't", async () => {
+    server.use(chatHandlers.send.loading);
+    const loads = loadsOf(ROBBER);
+    renderView(<ChatView conversationId={ROBBER} />);
+    await gameSelect();
+
+    send("And on a 2?");
+    fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
+
+    expect(
+      await screen.findByText("You stopped the reply, so it wasn't saved."),
+    ).toBeInTheDocument();
     expect(loads.count).toBe(2);
     expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
   });

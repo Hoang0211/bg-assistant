@@ -3,8 +3,15 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/api/client";
 import { MessageForm } from "@/features/chat/components/message-form";
 
-function renderForm(disabled = false, onSend = vi.fn(() => Promise.resolve())) {
-  render(<MessageForm disabled={disabled} placeholder="Ask a question" onSend={onSend} />);
+function renderForm(replying = false, onSend = vi.fn(() => Promise.resolve()), onStop = vi.fn()) {
+  render(
+    <MessageForm
+      replying={replying}
+      placeholder="Ask a question"
+      onSend={onSend}
+      onStop={onStop}
+    />,
+  );
   return onSend;
 }
 
@@ -51,16 +58,25 @@ describe("MessageForm", () => {
     expect(onSend).not.toHaveBeenCalled();
   });
 
-  it("sends nothing while disabled, leaving the message in the box", async () => {
+  it("sends nothing while replying, leaving the message in the box", async () => {
     const onSend = renderForm(true);
     type("Hi");
 
     fireEvent.keyDown(box(), { key: "Enter" });
     await act(() => new Promise((resolve) => setTimeout(resolve)));
 
-    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
     expect(onSend).not.toHaveBeenCalled();
     expect(box()).toHaveValue("Hi");
+  });
+
+  it("offers Stop in Send's place while replying", () => {
+    const onStop = vi.fn();
+    renderForm(true, undefined, onStop);
+
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+
+    expect(onStop).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("button", { name: "Send" })).not.toBeInTheDocument();
   });
 
   it("puts the message back with the error when sending fails", async () => {
