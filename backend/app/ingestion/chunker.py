@@ -157,20 +157,32 @@ def _pull_out_tables(
     elements: list[Element],
 ) -> tuple[list[Element], list[tuple[str, str, Element]]]:
     text: list[Element] = []
-    tables: list[tuple[str, str, Element]] = []  # each table's heading, caption and table
+    # Each table's heading, the text above it (its caption or introduction) and the table.
+    tables: list[tuple[str, str, Element]] = []
     heading = ""
+    previous: Element | None = None
     for element in elements:
         if element.kind == ElementKind.HEADING:
             heading = element.text
         if element.kind != ElementKind.TABLE:
             text.append(element)
+            previous = element
             continue
 
-        # A caption right above a table names it, so it moves into the table's chunk.
-        caption = ""
+        # A caption right above a table names it, so it moves into the table's chunk. Without
+        # one, the paragraph right above often introduces the table ("A summary is shown in the
+        # following table"), so it's copied into the table's chunk and also stays in its section.
+        above = ""
         if text and text[-1].kind == ElementKind.CAPTION and text[-1].page == element.page:
-            caption = text.pop().text
-        tables.append((heading, caption, element))
+            above = text.pop().text
+        elif (
+            previous is not None
+            and previous.kind == ElementKind.PARAGRAPH
+            and _last_page(previous) == element.page
+        ):
+            above = previous.text
+        tables.append((heading, above, element))
+        previous = element
     return text, tables
 
 
@@ -289,8 +301,8 @@ def chunk_elements(
     ]
     chunks = [_to_chunk(heading, section, ChunkType.SECTION) for heading, section in sections]
 
-    for heading, caption, table in tables:
-        prefix = "\n\n".join(part for part in (heading, caption) if part)
+    for heading, above, table in tables:
+        prefix = "\n\n".join(part for part in (heading, above) if part)
         for content in _split_long_table(prefix, table.text, count_tokens, limits):
             chunks.append(
                 TextChunk(
