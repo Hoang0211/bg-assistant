@@ -45,11 +45,6 @@ class ChatCall:
     web_search: bool
 
 
-# The page the app's fake provider writes for each page a rulebook parse asks for, so a rulebook
-# uploaded to an app run with `LLM_PROVIDER=fake`, as the end-to-end tests run it, is ingested
-# with no API key.
-FAKE_PAGE = "## Rules\n\nThe fake model's text for this page."
-
 # Each word with the spaces after it: how the fake streams a reply's text.
 _PIECE = re.compile(r"\s*\S+\s*")
 
@@ -61,13 +56,11 @@ class FakeLLMProvider:
     asked for, or a StructuredCompletion; `chat` takes text or a ChatReply, and streams its text
     a word at a time. Each is returned as a finished reply, or as it is; a scripted error is
     raised instead. `calls` records the complete and complete_structured calls, and `chat_calls`
-    the chat calls. With `fallback_text`, `complete` answers with it once the scripted replies run
-    out, rather than raising.
+    the chat calls.
     """
 
-    def __init__(self, replies: Sequence[Reply], fallback_text: str | None = None) -> None:
+    def __init__(self, replies: Sequence[Reply]) -> None:
         self._replies = list(replies)
-        self._fallback_text = fallback_text
         self.calls: list[Call] = []
         self.chat_calls: list[ChatCall] = []
         self.closed = False
@@ -89,8 +82,6 @@ class FakeLLMProvider:
         reasoning_effort: ReasoningEffort,
     ) -> Completion:
         self.calls.append(Call(model, instructions, parts, max_output_tokens, reasoning_effort))
-        if not self._replies and self._fallback_text is not None:
-            return Completion(text=self._fallback_text, complete=True, usage=Usage(0, 0, 0, 0))
         reply = self._next()
         if isinstance(reply, Completion):
             return reply

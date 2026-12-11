@@ -39,18 +39,6 @@ async def test_rules_agent_tells_the_agent_which_game_the_chat_is_about(
     assert llm.chat_calls[0].messages == [QUESTION, SystemMessage(format_scope(catan, [seafarers]))]
 
 
-async def test_rules_agent_adds_no_scope_note_for_a_deleted_game(
-    sessionmaker: async_sessionmaker[AsyncSession],
-) -> None:
-    # No game 999 in the library: the chat's game was deleted since it was saved.
-    llm = FakeLLMProvider(["Which game do you mean?"])
-    state: ChatState = {"messages": [QUESTION], "game_id": 999, "expansion_ids": []}
-
-    await rules_agent(state, chat_runtime(llm, sessionmaker))
-
-    assert llm.chat_calls[0].messages == [QUESTION]
-
-
 async def test_run_tools_returns_the_games_found(
     db_session: AsyncSession, sessionmaker: async_sessionmaker[AsyncSession]
 ) -> None:

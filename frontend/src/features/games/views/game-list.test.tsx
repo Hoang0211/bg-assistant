@@ -70,7 +70,7 @@ describe("GameList", () => {
       http.get(url("/games"), ({ request }) =>
         new URL(request.url).searchParams.has("q")
           ? HttpResponse.json<GameRead[]>(games.filter((game) => game.is_expansion))
-          : staysLoading()(),
+          : staysLoading()({ request }),
       ),
     );
     renderList();

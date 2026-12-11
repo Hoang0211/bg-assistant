@@ -9,7 +9,6 @@ from app.chat.streaming import ChatEvent
 from app.config import get_settings
 from app.db.models import Conversation
 from app.schemas.chat import (
-    ChatScope,
     ConversationCreate,
     ConversationDetail,
     ConversationRead,
@@ -103,16 +102,3 @@ async def send_message(
     events = conversations_service.send_message(session, graph, conversation, data.text, context)
     async for event in events:
         yield event
-
-
-@router.patch("/chat/{conversation_id}/scope")
-async def set_scope(
-    conversation: ConversationDep, data: ChatScope, session: SessionDep, graph: ChatGraphDep
-) -> ChatScope:
-    """Set the game the conversation's rules questions are about, and its expansions in play; a
-    null game clears it. Refused while the conversation waits on a question."""
-    await conversations_service.set_scope(
-        session, graph, conversation, data.game_id, data.expansion_ids
-    )
-
-    return data

@@ -1,5 +1,5 @@
 import { expect, type APIRequestContext } from "@playwright/test";
-import type { GameRead, RulebookRead } from "@/api/types";
+import type { GameCreate, GameRead, RulebookRead } from "@/api/types";
 import { samplePdf } from "@/mocks/pdf";
 
 /** The backend, as the frontend was built to call it. */
@@ -22,9 +22,14 @@ export function pdf(title: string, pages = 2) {
   };
 }
 
-/** Add a game named `name` through the API, for a test about something else. */
-export async function createGame(request: APIRequestContext, name: string): Promise<GameRead> {
-  const response = await request.post(`${API_URL}/api/games`, { data: { name } });
+/** Add a game named `name`, with any other fields given, through the API, for a test about
+ * something else. */
+export async function createGame(
+  request: APIRequestContext,
+  name: string,
+  fields: Partial<Omit<GameCreate, "name">> = {},
+): Promise<GameRead> {
+  const response = await request.post(`${API_URL}/api/games`, { data: { name, ...fields } });
   expect(response.status()).toBe(201);
   return response.json();
 }

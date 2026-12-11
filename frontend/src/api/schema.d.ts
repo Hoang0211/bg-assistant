@@ -290,27 +290,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/chat/{conversation_id}/scope": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /**
-         * Set Scope
-         * @description Set the game the conversation's rules questions are about, and its expansions in play; a
-         *     null game clears it. Refused while the conversation waits on a question.
-         */
-        patch: operations["set_scope_api_chat__conversation_id__scope_patch"];
-        trace?: never;
-    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -321,23 +300,6 @@ export interface components {
             file: string;
         };
         ChatEvent: components["schemas"]["RouteEvent"] | components["schemas"]["TokenEvent"] | components["schemas"]["ToolCallEvent"] | components["schemas"]["CitationsEvent"] | components["schemas"]["RecommendationsEvent"] | components["schemas"]["WebSourcesEvent"] | components["schemas"]["ClarificationEvent"] | components["schemas"]["DoneEvent"] | components["schemas"]["ErrorEvent"];
-        /**
-         * ChatScope
-         * @description The game a conversation's rules questions are about, and its expansions in play.
-         */
-        ChatScope: {
-            /**
-             * Game Id
-             * @description A base game, or an expansion whose base game isn't in the library; null for none, so the assistant asks which game when it needs one.
-             */
-            game_id?: number | null;
-            /**
-             * Expansion Ids
-             * @description Expansions of that game.
-             * @default []
-             */
-            expansion_ids: number[];
-        };
         /**
          * Citation
          * @description An excerpt a rules answer may cite, kept with its search's tool message, so each answer's
@@ -1538,41 +1500,6 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    set_scope_api_chat__conversation_id__scope_patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                conversation_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ChatScope"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChatScope"];
                 };
             };
             /** @description Validation Error */

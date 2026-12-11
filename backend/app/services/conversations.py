@@ -194,6 +194,10 @@ async def create_conversation(
 
     Only the `max_conversations` used most recently are kept: the others' rows are deleted and
     committed with the new one, then their saved state.
+
+    The game is saved apart from the row, in the checkpointer, after the row is committed (see
+    `_delete_orphan_threads`). If that fails, the row is deleted again before the error goes on, so
+    a failed request lists no chat without its game, and trying again makes one chat.
     """
     await _check_scope(session, game_id, expansion_ids)
     title = conversation_title(first_message, settings.conversation_title_length)
@@ -209,7 +213,12 @@ async def create_conversation(
     await session.commit()
     await _delete_orphan_threads(session, _checkpointer(graph))
     if game_id is not None:
-        await _write_scope(graph, conversation.id, game_id, expansion_ids)
+        try:
+            await _write_scope(graph, conversation.id, game_id, expansion_ids)
+        except Exception:
+            await session.execute(delete(Conversation).where(Conversation.id == conversation.id))
+            await session.commit()
+            raise
     return conversation
 
 
@@ -238,26 +247,6 @@ async def delete_conversation(
     await session.delete(conversation)
     await session.commit()
     await _delete_orphan_threads(session, _checkpointer(graph))
-
-
-async def set_scope(
-    session: AsyncSession,
-    graph: ChatGraph,
-    conversation: Conversation,
-    game_id: int | None,
-    expansion_ids: Sequence[int],
-) -> None:
-    """Set the game the rules questions are about and its expansions in play; no game clears it.
-
-    Refused while a question waits: the new state would no longer wait on it, leaving the
-    agent's question without an answer, which OpenAI refuses in every later request.
-    """
-    if await waiting_question(graph, conversation.id) is not None:
-        raise InvalidScopeError(
-            "the conversation is waiting on a question: answer it before changing the game"
-        )
-    await _check_scope(session, game_id, expansion_ids)
-    await _write_scope(graph, conversation.id, game_id, expansion_ids)
 
 
 def _unrun_results(state: StateSnapshot) -> list[ToolMessage]:

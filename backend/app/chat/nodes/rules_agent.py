@@ -16,16 +16,14 @@ from langchain_core.messages import (
 from langchain_core.messages.tool import ToolCall
 from langgraph.runtime import Runtime
 from langgraph.types import interrupt
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.chat.prompts import (
     LAST_ROUND_NOTE,
     RULES_INSTRUCTIONS,
     WEB_OPTIONS,
     WEB_QUESTION,
-    format_scope,
 )
+from app.chat.scope import scope_note
 from app.chat.state import ChatContext, ChatState, ChatUpdate, Citation, Clarification
 from app.chat.stream_reply import stream_reply
 from app.chat.tools import (
@@ -42,22 +40,8 @@ from app.chat.tools import (
     search_rules,
 )
 from app.config import Settings
-from app.db.models import Game
 from app.llm.base import Tool
 from app.retrieval.hybrid import SearchResult
-
-
-async def _scope_note(session: AsyncSession, game_id: int, expansion_ids: list[int]) -> str | None:
-    games = {
-        game.id: game
-        for game in await session.scalars(
-            select(Game).where(Game.id.in_([game_id, *expansion_ids]))
-        )
-    }
-    if game_id not in games:
-        return None  # deleted since
-    expansions = [games[id_] for id_ in expansion_ids if id_ in games]
-    return format_scope(games[game_id], expansions)
 
 
 def _tool_rounds(messages: Sequence[BaseMessage]) -> int:
@@ -99,11 +83,8 @@ async def rules_agent(state: ChatState, runtime: Runtime[ChatContext]) -> ChatUp
     settings = context.settings
     messages = state["messages"]
     notes: list[BaseMessage] = []
-    if (game_id := state.get("game_id")) is not None:
-        async with context.sessionmaker() as session:
-            scope = await _scope_note(session, game_id, state.get("expansion_ids", []))
-        if scope is not None:
-            notes.append(SystemMessage(scope))
+    if (scope := await scope_note(context, state)) is not None:
+        notes.append(scope)
     lookups_left = _tool_rounds(messages) < settings.agent_tool_rounds
     if not lookups_left:
         notes.append(SystemMessage(LAST_ROUND_NOTE))

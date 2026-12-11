@@ -1,10 +1,11 @@
+import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import BaseMessage, HumanMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver, CheckpointTuple
 from sqlalchemy import select
@@ -24,7 +25,15 @@ from app.chat.state import ChatState
 from app.chat.streaming import ClarificationEvent, DoneEvent, ErrorEvent, RouteEvent
 from app.config import get_settings
 from app.db.models import Conversation
-from app.llm.base import ChatReply, ContextTooLongError, ToolCall, Usage
+from app.llm.base import (
+    ChatReply,
+    ContextTooLongError,
+    ReasoningEffort,
+    TextHandler,
+    Tool,
+    ToolCall,
+    Usage,
+)
 from app.llm.fake import FakeLLMProvider, Reply
 from app.services.conversations import (
     ConversationNotFoundError,
@@ -37,7 +46,6 @@ from app.services.conversations import (
     rename_conversation,
     saved_chat,
     send_message,
-    set_scope,
     thread_config,
     waiting_question,
 )
@@ -219,13 +227,49 @@ async def test_create_conversation_starts_it_about_the_game_given(
     assert (saved.game_id, saved.expansion_ids) == (catan.id, [seafarers.id])
 
 
-async def test_create_conversation_raises_for_a_game_it_cannot_be_about_and_creates_nothing(
+async def test_create_conversation_accepts_an_expansion_whose_base_game_is_not_in_the_library(
     db_session: AsyncSession, database_url: str
 ) -> None:
-    async with postgres_graph(database_url) as graph:
-        with pytest.raises(InvalidScopeError):
-            await create_conversation(db_session, graph, SETTINGS, "Hi!", 0)
+    expansion = await add_game(db_session, "Seafarers")
+    expansion.is_expansion = True
 
+    async with postgres_graph(database_url) as graph:
+        conversation = await create_conversation(db_session, graph, SETTINGS, "Hi!", expansion.id)
+
+        saved = await saved_chat(graph, conversation.id)
+
+    assert saved.game_id == expansion.id
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["no such game", "an expansion as the game", "another game's expansion", "no game"],
+)
+async def test_create_conversation_raises_for_games_the_rules_agent_cannot_search_together(
+    case: str, db_session: AsyncSession, database_url: str
+) -> None:
+    catan = await add_game(db_session, "Catan")
+    seafarers = await add_game(db_session, "Seafarers", base=catan)
+    azul = await add_game(db_session, "Azul")
+    scope, message = {
+        "no such game": ((0, []), "game 0 does not exist"),
+        "an expansion as the game": (
+            (seafarers.id, []),
+            f"Seafarers is an expansion of game {catan.id}: choose that game, with Seafarers as "
+            "an expansion",
+        ),
+        "another game's expansion": (
+            (azul.id, [seafarers.id]),
+            f"games {seafarers.id} aren't expansions of Azul",
+        ),
+        "no game": ((None, [seafarers.id]), "expansions need the game they belong to"),
+    }[case]
+
+    async with postgres_graph(database_url) as graph:
+        with pytest.raises(InvalidScopeError) as raised:
+            await create_conversation(db_session, graph, SETTINGS, "Hi!", *scope)
+
+    assert str(raised.value) == message
     assert list(await db_session.scalars(select(Conversation))) == []
 
 
@@ -271,6 +315,23 @@ async def test_create_conversation_keeps_every_saved_state_when_its_commit_fails
 
         # The rows weren't deleted, so no conversation may lose its messages.
         assert all([await _saved(graph, thread_config(c.id)) for c in used])
+
+
+async def test_create_conversation_deletes_it_again_when_saving_its_game_fails(
+    db_session: AsyncSession, database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    catan = await add_game(db_session, "Catan")
+
+    async def fail(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("the database went away")
+
+    async with postgres_graph(database_url) as graph:
+        monkeypatch.setattr(graph, "aupdate_state", fail)
+
+        with pytest.raises(RuntimeError):
+            await create_conversation(db_session, graph, SETTINGS, "Hi!", catan.id)
+
+    assert list(await db_session.scalars(select(Conversation))) == []
 
 
 async def test_create_conversation_still_creates_it_when_deleting_saved_state_fails(
@@ -346,99 +407,6 @@ async def test_delete_conversation_keeps_the_saved_state_of_a_chat_made_while_it
 
         # Not taken for a deleted chat's leftover: its row was there before its saved state.
         assert await _saved(graph, thread_config(made[0].id))
-
-
-async def test_set_scope_saves_the_game_and_its_expansions(
-    db_session: AsyncSession, database_url: str
-) -> None:
-    catan = await add_game(db_session, "Catan")
-    seafarers = await add_game(db_session, "Seafarers", base=catan)
-    conversation = await _add_conversation(db_session)
-
-    async with postgres_graph(database_url) as graph:
-        await set_scope(db_session, graph, conversation, catan.id, [seafarers.id])
-
-        saved = await saved_chat(graph, conversation.id)
-
-    assert (saved.game_id, saved.expansion_ids) == (catan.id, [seafarers.id])
-
-
-async def test_set_scope_without_a_game_clears_it(
-    db_session: AsyncSession, database_url: str
-) -> None:
-    catan = await add_game(db_session, "Catan")
-    conversation = await _add_conversation(db_session)
-
-    async with postgres_graph(database_url) as graph:
-        await set_scope(db_session, graph, conversation, catan.id, [])
-        await set_scope(db_session, graph, conversation, None, [])
-
-        saved = await saved_chat(graph, conversation.id)
-
-    assert (saved.game_id, saved.expansion_ids) == (None, [])
-
-
-async def test_set_scope_accepts_an_expansion_whose_base_game_is_not_in_the_library(
-    db_session: AsyncSession, database_url: str
-) -> None:
-    expansion = await add_game(db_session, "Seafarers")
-    expansion.is_expansion = True
-    conversation = await _add_conversation(db_session)
-
-    async with postgres_graph(database_url) as graph:
-        await set_scope(db_session, graph, conversation, expansion.id, [])
-
-        saved = await saved_chat(graph, conversation.id)
-
-    assert saved.game_id == expansion.id
-
-
-@pytest.mark.parametrize(
-    "case",
-    ["no such game", "an expansion as the game", "another game's expansion", "no game"],
-)
-async def test_set_scope_raises_for_games_the_rules_agent_cannot_search_together(
-    case: str, db_session: AsyncSession, database_url: str
-) -> None:
-    catan = await add_game(db_session, "Catan")
-    seafarers = await add_game(db_session, "Seafarers", base=catan)
-    azul = await add_game(db_session, "Azul")
-    scope, message = {
-        "no such game": ((0, []), "game 0 does not exist"),
-        "an expansion as the game": (
-            (seafarers.id, []),
-            f"Seafarers is an expansion of game {catan.id}: choose that game, with Seafarers as "
-            "an expansion",
-        ),
-        "another game's expansion": (
-            (azul.id, [seafarers.id]),
-            f"games {seafarers.id} aren't expansions of Azul",
-        ),
-        "no game": ((None, [seafarers.id]), "expansions need the game they belong to"),
-    }[case]
-    conversation = await _add_conversation(db_session)
-
-    async with postgres_graph(database_url) as graph:
-        with pytest.raises(InvalidScopeError) as raised:
-            await set_scope(db_session, graph, conversation, *scope)
-
-        assert not await _saved(graph, thread_config(conversation.id))
-    assert str(raised.value) == message
-
-
-async def test_set_scope_raises_while_a_question_waits(
-    db_session: AsyncSession, database_url: str
-) -> None:
-    catan = await add_game(db_session, "Catan")
-    conversation = await _add_conversation(db_session)
-
-    async with postgres_graph(database_url) as graph:
-        await _ask_web_question(graph, conversation.id)
-
-        with pytest.raises(InvalidScopeError, match="answer it before changing the game"):
-            await set_scope(db_session, graph, conversation, catan.id, [])
-
-        assert await waiting_question(graph, conversation.id) == WEB
 
 
 async def test_send_message_marks_it_used_and_keeps_only_its_latest_checkpoint(
@@ -554,6 +522,64 @@ async def test_send_message_still_ends_with_done_when_pruning_the_checkpoints_fa
 
     assert events[-1] == DoneEvent()
     assert f"could not prune the checkpoints of conversation {conversation.id}" in caplog.text
+
+
+class _StallingLLM(FakeLLMProvider):
+    """Routes the message to the short reply, writes its first word, then waits until the run
+    is stopped."""
+
+    def __init__(self) -> None:
+        super().__init__([RouteChoice(route="other")])
+        self.writing = asyncio.Event()
+
+    async def chat(
+        self,
+        model: str,
+        instructions: str,
+        messages: Sequence[BaseMessage],
+        tools: Sequence[Tool],
+        max_output_tokens: int,
+        reasoning_effort: ReasoningEffort,
+        on_text: TextHandler,
+        web_search: bool = False,
+    ) -> ChatReply:
+        on_text("When ")
+        self.writing.set()
+        await asyncio.Event().wait()
+        raise AssertionError("a stopped run never gets here")
+
+
+async def test_send_message_stopped_mid_reply_keeps_the_message_and_lets_the_next_one_run(
+    db_session: AsyncSession, database_url: str
+) -> None:
+    conversation = await _add_conversation(db_session)
+    llm = _StallingLLM()
+
+    async def run(graph: ChatGraph) -> None:
+        context = chat_context(llm)
+        async for _ in send_message(db_session, graph, conversation, "How do I set up?", context):
+            pass
+
+    async with postgres_graph(database_url) as graph:
+        # Cancelled as the API cancels it when the client goes, such as when the user stops it.
+        stopped = asyncio.create_task(run(graph))
+        await asyncio.wait_for(llm.writing.wait(), timeout=10)
+        stopped.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await stopped
+
+        events = await _sent(
+            db_session, graph, conversation, "Hi!", RouteChoice(route="other"), "Hello!"
+        )
+        state = await graph.aget_state(thread_config(conversation.id))
+
+    assert events[-1] == DoneEvent()
+    # The stopped reply saved nothing; its message stays, so the model sees it went unanswered.
+    assert [(type(m).__name__, m.text) for m in state.values["messages"]] == [
+        ("HumanMessage", "How do I set up?"),
+        ("HumanMessage", "Hi!"),
+        ("AIMessage", "Hello!"),
+    ]
 
 
 async def test_send_message_answers_the_tool_calls_its_failed_run_left_open(

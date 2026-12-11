@@ -6,7 +6,8 @@ from pydantic import SecretStr
 from app.config import Settings, get_settings
 from app.ingestion.elements import Element, ElementKind
 from app.ingestion.parsers import LlmParser
-from app.llm.fake import FAKE_PAGE, FakeLLMProvider
+from app.llm.fake import FakeLLMProvider
+from app.llm.scripted import FAKE_PAGE
 from tests.helpers import SavedMarkdown, make_pdf
 
 MARKDOWN = "<!-- page 1 -->\n\n# Setup\n\nRoll the dice.\n"

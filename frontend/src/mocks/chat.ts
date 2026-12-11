@@ -1,11 +1,12 @@
 import { delay, http, HttpResponse } from "msw";
 import type {
   ChatEvent,
-  ChatScope,
+  ChatQuestion,
   ConversationCreate,
   ConversationDetail,
   ConversationRead,
   ConversationUpdate,
+  HistoryMessage,
 } from "@/api/types";
 import { conversationDetails, conversations, replies } from "@/mocks/fixtures";
 import { noContent, notFound, ruleViolation, staysLoading, url } from "@/mocks/responses";
@@ -13,10 +14,15 @@ import { noContent, notFound, ruleViolation, staysLoading, url } from "@/mocks/r
 const list = url("/chat");
 const one = url("/chat/:conversationId");
 const messages = url("/chat/:conversationId/messages");
-const scope = url("/chat/:conversationId/scope");
 
-/** The pause between a mock reply's events, so the UI can be seen streaming. */
-export const STREAM_STEP_MS = 20;
+// Under Vitest (stories' play checks included) every pause is short, so tests stay quick.
+const TESTING = import.meta.env.MODE === "test";
+
+/** The pause after each of a mock reply's events: slow enough in Storybook to watch it written. */
+export const STREAM_STEP_MS = TESTING ? 20 : 80;
+
+/** The longer pause after the route and each lookup, which take a while in the backend. */
+const STEP_PAUSE_MS = TESTING ? 20 : 800;
 
 function conversationNotFound(conversationId: unknown) {
   return notFound(`conversation ${conversationId} does not exist`);
@@ -35,7 +41,9 @@ function stream(events: ChatEvent[]) {
         if (index === 0) {
           controller.enqueue(encoder.encode(": ping\n\n"));
         }
-        await delay(STREAM_STEP_MS);
+        await delay(
+          event.type === "route" || event.type === "tool_call" ? STEP_PAUSE_MS : STREAM_STEP_MS,
+        );
       }
       controller.close();
     },
@@ -45,12 +53,17 @@ function stream(events: ChatEvent[]) {
   });
 }
 
+/** The id `create.ok` answers with, which the `send` variants answer for as well. */
+export const CREATED_ID = 100;
+
 function replyWith(events: ChatEvent[]) {
-  return http.post(messages, ({ params }) =>
-    conversations.some((conversation) => conversation.id === Number(params.conversationId))
+  return http.post(messages, ({ params }) => {
+    const conversationId = Number(params.conversationId);
+    return conversationId === CREATED_ID ||
+      conversations.some((conversation) => conversation.id === conversationId)
       ? stream(events)
-      : conversationNotFound(params.conversationId),
-  );
+      : conversationNotFound(params.conversationId);
+  });
 }
 
 // The backend's `conversation_title_length`.
@@ -75,13 +88,14 @@ export const chatHandlers = {
     ok: http.get(list, () => HttpResponse.json<ConversationRead[]>(conversations)),
     empty: http.get(list, () => HttpResponse.json<ConversationRead[]>([])),
     loading: http.get(list, staysLoading()),
+    unreachable: http.get(list, () => HttpResponse.error()),
   },
   create: {
     /** Saves nothing: answers with a new conversation titled with the first message. */
     ok: http.post<never, ConversationCreate>(list, async ({ request }) => {
       const { message } = await request.json();
       return HttpResponse.json<ConversationRead>(
-        { id: 100, title: conversationTitle(message), updated_at: "2026-12-07T12:00:00Z" },
+        { id: CREATED_ID, title: conversationTitle(message), updated_at: "2026-12-07T12:00:00Z" },
         { status: 201 },
       );
     }),
@@ -98,6 +112,61 @@ export const chatHandlers = {
     }),
     notFound: http.get(one, ({ params }) => conversationNotFound(params.conversationId)),
     loading: http.get(one, staysLoading()),
+    /**
+     * The fixture chat ending on one more message, `sent`, whose reply was never saved: stopped,
+     * failed or left behind before the chat was opened again.
+     */
+    unanswered: (sent: string) =>
+      http.get(one, ({ params }) => {
+        const detail = conversationDetails.find(
+          (conversation) => conversation.id === Number(params.conversationId),
+        );
+        if (!detail) {
+          return conversationNotFound(params.conversationId);
+        }
+        const message: HistoryMessage = {
+          role: "user",
+          text: sent,
+          citations: [],
+          web_sources: [],
+        };
+        return HttpResponse.json<ConversationDetail>({
+          ...detail,
+          messages: [...detail.messages, message],
+        });
+      }),
+    /**
+     * Answers like a backend that saves what's sent: the fixture chat on the first load, then, from
+     * the next load on, with the message `sent`, its reply's `saved` messages (see `savedReplies`)
+     * and the `question` it stopped on. Made in each story, so each starts from the first load.
+     */
+    savesReply: (
+      sent: string,
+      saved: HistoryMessage[] = [],
+      question: ChatQuestion | null = null,
+    ) => {
+      let loads = 0;
+      return http.get(one, ({ params }) => {
+        const detail = conversationDetails.find(
+          (conversation) => conversation.id === Number(params.conversationId),
+        );
+        if (!detail) {
+          return conversationNotFound(params.conversationId);
+        }
+        loads += 1;
+        const message: HistoryMessage = {
+          role: "user",
+          text: sent,
+          citations: [],
+          web_sources: [],
+        };
+        return HttpResponse.json<ConversationDetail>(
+          loads === 1
+            ? detail
+            : { ...detail, messages: [...detail.messages, message, ...saved], question },
+        );
+      });
+    },
   },
   rename: {
     /** Saves nothing: answers with the fixture conversation under its new title. */
@@ -115,10 +184,14 @@ export const chatHandlers = {
       },
     ),
     notFound: http.patch(one, ({ params }) => conversationNotFound(params.conversationId)),
+    loading: http.patch(one, staysLoading()),
+    unreachable: http.patch(one, () => HttpResponse.error()),
   },
   delete: {
     ok: http.delete(one, noContent),
     notFound: http.delete(one, ({ params }) => conversationNotFound(params.conversationId)),
+    loading: http.delete(one, staysLoading()),
+    unreachable: http.delete(one, () => HttpResponse.error()),
   },
   /** One variant per kind of reply; see `replies` in the fixtures. */
   send: {
@@ -130,17 +203,5 @@ export const chatHandlers = {
     cutOff: replyWith(replies.cutOff),
     notFound: http.post(messages, ({ params }) => conversationNotFound(params.conversationId)),
     loading: http.post(messages, staysLoading("text/event-stream")),
-  },
-  setScope: {
-    /** Saves nothing: answers with the sent scope, as the backend does. */
-    ok: http.patch<{ conversationId: string }, ChatScope>(scope, async ({ request }) =>
-      HttpResponse.json<ChatScope>(await request.json()),
-    ),
-    waitingOnQuestion: http.patch(scope, () =>
-      ruleViolation(
-        "the conversation is waiting on a question: answer it before changing the game",
-      ),
-    ),
-    notFound: http.patch(scope, ({ params }) => conversationNotFound(params.conversationId)),
   },
 };

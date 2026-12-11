@@ -5,6 +5,7 @@ import type {
   ConversationRead,
   GameCard,
   GameRead,
+  HistoryMessage,
   RulebookRead,
 } from "@/api/types";
 
@@ -236,9 +237,10 @@ const RECOMMENDATION_ANSWER =
 
 const recommendedGames = games.filter((game) => ["Azul", "Pandemic"].includes(game.name)).map(card);
 
-const whichGame = {
+export const whichGame = {
   type: "clarification",
-  question: "Which game is this about?",
+  question:
+    "Which game do you mean? Setup is different in each, so I want to look in the right rulebook.",
   options: ["Catan", "Azul", "Pandemic"],
   multiple: false,
 } as const satisfies ChatEvent;
@@ -335,15 +337,34 @@ export const replies = {
     { type: "web_sources", pages: [{ title: "Catan FAQ", url: "https://example.com/catan-faq" }] },
     { type: "done" },
   ],
-  /** The run failed partway: the stream ends with an error event. */
+  /** The run failed during a lookup, before writing anything: the stream ends with an error event. */
   error: [
     { type: "route", route: "rules_question" },
-    ...tokens("When a 7 is rolled,"),
+    { type: "tool_call", name: "find_games", args: { query: "catan" } },
+    { type: "error", message: "Something went wrong. Try again." },
+  ],
+  /** The connection dropped during a lookup: the stream ends with neither done nor error. */
+  cutOff: [
+    { type: "route", route: "rules_question" },
+    { type: "tool_call", name: "find_games", args: { query: "catan" } },
+  ],
+} satisfies Record<string, ChatEvent[]>;
+
+/**
+ * The scripted replies that end with an answer, as the backend saves them: what a chat fetched again
+ * once the reply has ended shows in its place.
+ */
+export const savedReplies = {
+  rulesAnswer: [
+    { role: "assistant", text: ROBBER_ANSWER, citations: [robberCitation], web_sources: [] },
+  ],
+  recommendation: [
     {
-      type: "error",
-      message: "Something went wrong. Try again.",
+      role: "assistant",
+      text: RECOMMENDATION_ANSWER,
+      citations: [],
+      web_sources: [],
+      recommendations: { games: recommendedGames, total: 2, relaxed: [] },
     },
   ],
-  /** The connection dropped: the stream ends with neither done nor error. */
-  cutOff: [{ type: "route", route: "rules_question" }, ...tokens("When a 7 is rolled,")],
-} satisfies Record<string, ChatEvent[]>;
+} satisfies Record<string, HistoryMessage[]>;

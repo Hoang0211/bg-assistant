@@ -27,7 +27,7 @@ describe("gameRulebooksQuery", () => {
     });
     const client = createTestQueryClient();
 
-    const rulebooks = await client.fetchQuery(gameRulebooksQuery(1));
+    const rulebooks = await client.query(gameRulebooksQuery(1));
 
     expect(paths).toEqual(["/api/games/1/rulebooks"]);
     expect(rulebooks.map((rulebook) => rulebook.filename)).toEqual([
@@ -45,7 +45,7 @@ describe("rulebookMarkdownQuery", () => {
     });
     const client = createTestQueryClient();
 
-    const { markdown } = await client.fetchQuery(rulebookMarkdownQuery(1));
+    const { markdown } = await client.query(rulebookMarkdownQuery(1));
 
     expect(paths).toEqual(["/api/rulebooks/1/markdown"]);
     expect(markdown).toMatch(/^<!-- page 1 -->/);

@@ -32,6 +32,20 @@
       "answer": "No. Gold pieces can't be taken with the take-3 or take-2 gem actions; reserving a card gives 1 Gold piece, and a turn is exactly one action."
     },
     {
+      "id": "switch-game-by-name",
+      "message": "In Splendor, can I take two Gold pieces on my turn?",
+      "game": "Sea Salt & Paper",
+      "expect": "answer",
+      "answer": "No. Gold pieces can't be taken with the take-3 or take-2 gem actions; reserving a card gives 1 Gold piece, and a turn is exactly one action."
+    },
+    {
+      "id": "add-expansion-by-name",
+      "message": "We're playing with Extra Pepper now. How many points are three octopus cards worth?",
+      "game": "Sea Salt & Paper",
+      "expect": "answer",
+      "answer": "6 points: 1, 2, 3, 4 and 5 octopus cards score 0, 3, 6, 9 and 12 points; while Extra Pepper's Kraken event applies to you, each octopus scores 1, so 3 points (an event applies to everyone in the round it's revealed, then only to the player who holds it)."
+    },
+    {
       "id": "partial-five-players",
       "message": "How do I set up for 5 players?",
       "game": "Splendor",
@@ -48,6 +62,12 @@
     {
       "id": "not-covered-turn-timer",
       "message": "Is there an official time limit for each turn in Splendor tournaments?",
+      "game": "Splendor",
+      "expect": "offer_web"
+    },
+    {
+      "id": "not-covered-components",
+      "message": "What size card sleeves do I need for the development cards?",
       "game": "Splendor",
       "expect": "offer_web"
     }

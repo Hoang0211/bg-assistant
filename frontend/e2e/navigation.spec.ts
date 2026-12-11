@@ -7,11 +7,15 @@ test("the header moves between the sections and marks the current one", async ({
   await expect(nav.getByRole("link", { name: "Chat" })).toHaveAttribute("aria-current", "page");
 
   // Ends back on Chat, so moving to it from another section is checked too.
-  for (const section of ["Games", "Rulebooks", "Chat"]) {
+  for (const [section, heading] of [
+    ["Games", "Games"],
+    ["Rulebooks", "Rulebooks"],
+    ["Chat", "New chat"],
+  ]) {
     await nav.getByRole("link", { name: section }).click();
 
     await expect(page).toHaveTitle(`${section} · Board Game Assistant`);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(section);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(heading);
     await expect(nav.locator('[aria-current="page"]')).toHaveText(section);
   }
 });
