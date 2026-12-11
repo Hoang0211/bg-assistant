@@ -82,7 +82,8 @@ export function ChatSidebar() {
 
   return (
     <>
-      <div className="flex gap-2 border-b pb-4 md:hidden">
+      {/* Out to the column's edges, as the messages are, so its line spans the column. */}
+      <div className="-mx-4 flex gap-2 border-b px-4 pb-4 sm:-mx-8 sm:px-8 md:hidden">
         <Sheet open={open} onOpenChange={setOpen}>
           <SheetTrigger render={<Button variant="outline" />}>
             <Menu aria-hidden="true" />
@@ -100,7 +101,9 @@ export function ChatSidebar() {
         </Sheet>
         <NewChatLink />
       </div>
-      <ChatNav className="hidden w-68 shrink-0 border-r pr-8 md:flex" />
+      {/* Its line runs from the header to the window's bottom: past the page's top and bottom
+          padding (main's py-8). */}
+      <ChatNav className="after:bg-border relative hidden w-68 shrink-0 pr-8 after:absolute after:-inset-y-8 after:right-0 after:w-px md:flex" />
     </>
   );
 }
