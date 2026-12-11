@@ -18,7 +18,8 @@ from app.evaluation.metrics import (
 )
 from app.evaluation.questions import GoldenQuestion
 from app.ingestion.embedder import Embedder
-from app.retrieval.hybrid import hybrid_search
+from app.retrieval.reranker import Reranker
+from app.retrieval.search import search
 
 
 @dataclass(frozen=True)
@@ -67,6 +68,7 @@ async def _chunks(session: AsyncSession, game_ids: list[int]) -> dict[int, tuple
 async def evaluate_question(
     session: AsyncSession,
     embedder: Embedder,
+    reranker: Reranker | None,
     settings: Settings,
     question: GoldenQuestion,
 ) -> QuestionResult:
@@ -79,7 +81,7 @@ async def evaluate_question(
     k = settings.search_results
     game_ids = await family_game_ids(session, question.game)
     chunks = await _chunks(session, game_ids)
-    results = await hybrid_search(session, embedder, settings, question.question, game_ids)
+    results = await search(session, embedder, reranker, settings, question.question, game_ids)
     top = [chunks[result.chunk_id] for result in results]
 
     found = [found_parts(content, question.phrases) for _, content in top]

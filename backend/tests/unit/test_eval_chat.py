@@ -48,6 +48,7 @@ SETTINGS = Settings(
     judge_model="judge",
     judge_reasoning_effort="none",
     judge_max_output_tokens=50,
+    search_results=5,
 )
 
 QUESTION = GoldenQuestion(
@@ -362,6 +363,7 @@ def test_format_chat_report_shows_the_verdicts_each_question_and_each_scenario()
         " from.\n"
         "- Router fast, rules agent chat; judge grades the answer against the golden answer, and"
         " whether the excerpts the agent found support it.\n"
+        "- Each search: hybrid search's top 5.\n"
         "- Cited: the answer's page citations. Outside: those no excerpt the agent found covers.\n"
         "- The answers quote the rulebooks, so they're kept out of this report.\n"
         "- Tokens: 100 in (40 cached), 20 out.\n"

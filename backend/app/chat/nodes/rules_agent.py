@@ -163,6 +163,7 @@ async def run_tools(state: ChatState, runtime: Runtime[ChatContext]) -> ChatUpda
                 search = await search_rules(
                     session,
                     context.embedder,
+                    context.reranker,
                     settings,
                     args.game_id,
                     args.expansion_ids,

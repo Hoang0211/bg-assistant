@@ -5,6 +5,7 @@ from datetime import datetime
 from app.config import Settings
 from app.evaluation.metrics import Place
 from app.evaluation.retrieval import QuestionResult, Scores
+from app.retrieval.search import describe_search
 
 
 def _means(scores: list[Scores]) -> str:
@@ -68,6 +69,7 @@ def format_report(
         "",
         f"- Hybrid search: vector {settings.vector_candidates}, full text "
         f"{settings.full_text_candidates}, RRF k = {settings.rrf_k}",
+        f"- Search: {describe_search(settings)}",
         f"- Embedding model: {settings.embedding_model}",
         f"- Scored: each search's top {k}",
         f"- Chunks in the eval database: {chunk_count}",

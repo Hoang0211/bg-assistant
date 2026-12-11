@@ -52,6 +52,7 @@ def test_format_report_shows_the_scores_and_each_questions_top_results() -> None
         "# Retrieval eval: 2026-11-15 09:05\n"
         "\n"
         "- Hybrid search: vector 30, full text 30, RRF k = 60\n"
+        "- Search: hybrid search's top 2\n"
         "- Embedding model: bge\n"
         "- Scored: each search's top 2\n"
         "- Chunks in the eval database: 12\n"

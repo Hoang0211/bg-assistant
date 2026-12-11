@@ -9,6 +9,7 @@ from app.evaluation.metrics import Place
 from app.evaluation.questions import ExpectedPlace, GoldenQuestion
 from app.evaluation.retrieval import QuestionResult, Scores, evaluate_question, family_game_ids
 from app.ingestion.embedder import FakeEmbedder
+from tests.helpers import RecordingReranker
 
 QUESTION = GoldenQuestion(
     id="q-1",
@@ -109,7 +110,7 @@ async def test_evaluate_question_scores_the_top_search_results(db_session: Async
 
     settings = get_settings().model_copy(update={"search_results": 2})
 
-    result = await evaluate_question(db_session, embedder, settings, QUESTION)
+    result = await evaluate_question(db_session, embedder, None, settings, QUESTION)
 
     assert result == QuestionResult(
         question=QUESTION,
@@ -119,3 +120,16 @@ async def test_evaluate_question_scores_the_top_search_results(db_session: Async
         parts_found=2,
         unmatched_phrases=["the oldest"],
     )
+
+
+async def test_evaluate_question_searches_with_the_given_reranker(
+    db_session: AsyncSession,
+) -> None:
+    embedder = FakeEmbedder()
+    await _add_ranked_chunks(db_session, embedder)
+    # The last of the three by distance, put first.
+    reranker = RecordingReranker({"The youngest starts.": 1.0})
+
+    result = await evaluate_question(db_session, embedder, reranker, get_settings(), QUESTION)
+
+    assert result.places[0] == Place("Base.pdf", 6, 6)
