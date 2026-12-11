@@ -85,8 +85,8 @@ describe("MoveRulebookForm", () => {
     const patches = sentPatches();
     const { client, onDone } = renderForm();
     // The two games' lists, cached from their pages but not shown here.
-    await client.prefetchQuery(gameRulebooksQuery(1));
-    await client.prefetchQuery(gameRulebooksQuery(SEAFARERS));
+    await client.query(gameRulebooksQuery(1));
+    await client.query(gameRulebooksQuery(SEAFARERS));
     let libraryUpdatesWhenDone: number | undefined;
     onDone.mockImplementation(() => {
       libraryUpdatesWhenDone = client.getQueryState(allRulebooksQuery().queryKey)?.dataUpdateCount;

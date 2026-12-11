@@ -7,7 +7,7 @@ import { healthHandlers } from "@/mocks/health";
 import { server } from "@/mocks/server";
 
 function fetchHealth() {
-  return createTestQueryClient().fetchQuery(healthQuery());
+  return createTestQueryClient().query(healthQuery());
 }
 
 describe("healthQuery", () => {

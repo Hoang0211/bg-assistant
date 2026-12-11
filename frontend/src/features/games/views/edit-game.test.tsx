@@ -57,7 +57,7 @@ describe("EditGame", () => {
     );
     const client = renderPage(CATAN);
     // A rulebook list on another page, which shows the game's name.
-    await client.prefetchQuery(gameRulebooksQuery(CATAN));
+    await client.query(gameRulebooksQuery(CATAN));
 
     fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Catan 5th" } });
     save();

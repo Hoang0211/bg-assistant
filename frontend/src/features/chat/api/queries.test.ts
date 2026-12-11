@@ -23,7 +23,7 @@ describe("conversationsQuery", () => {
     const client = createTestQueryClient();
 
     const [request] = await requestsDuring(async () => {
-      expect(await client.fetchQuery(conversationsQuery())).toEqual(conversations);
+      expect(await client.query(conversationsQuery())).toEqual(conversations);
     });
 
     expect(request.pathname).toBe("/api/chat");
@@ -35,7 +35,7 @@ describe("conversationQuery", () => {
     const client = createTestQueryClient();
 
     const [request] = await requestsDuring(async () => {
-      expect((await client.fetchQuery(conversationQuery(3))).title).toBe(conversations[0].title);
+      expect((await client.query(conversationQuery(3))).title).toBe(conversations[0].title);
     });
 
     expect(request.pathname).toBe("/api/chat/3");

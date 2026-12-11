@@ -22,7 +22,7 @@ describe("gamesQuery", () => {
   it("asks for every game, with no search sent, when the search is empty", async () => {
     const client = createTestQueryClient();
 
-    const [request] = await requestsDuring(() => client.fetchQuery(gamesQuery()));
+    const [request] = await requestsDuring(() => client.query(gamesQuery()));
 
     expect(request.pathname).toBe("/api/games");
     expect(request.searchParams.has("q")).toBe(false);
@@ -32,7 +32,7 @@ describe("gamesQuery", () => {
     const client = createTestQueryClient();
 
     const [request] = await requestsDuring(async () => {
-      const found = await client.fetchQuery(gamesQuery("sea"));
+      const found = await client.query(gamesQuery("sea"));
       expect(found.map((game) => game.name)).toEqual(["Catan: Seafarers"]);
     });
 
@@ -45,7 +45,7 @@ describe("gameQuery", () => {
     const client = createTestQueryClient();
 
     const [request] = await requestsDuring(async () => {
-      expect((await client.fetchQuery(gameQuery(1))).name).toBe("Catan");
+      expect((await client.query(gameQuery(1))).name).toBe("Catan");
     });
 
     expect(request.pathname).toBe("/api/games/1");
