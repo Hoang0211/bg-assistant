@@ -81,3 +81,30 @@ export const NarrowOpen: Story = {
     await expect(panel.getBoundingClientRect().width).toBe(window.innerWidth);
   },
 };
+
+/**
+ * A narrow screen with a chat renamed in the panel, its title kept: focus goes back to its
+ * Rename, not to the panel, which takes focus when it finds it lost.
+ */
+export const NarrowRenamed: Story = {
+  globals: { viewport: { value: "mobile1", isRotated: false } },
+  async play({ canvas, canvasElement, userEvent }) {
+    await userEvent.click(canvas.getByRole("button", { name: "Chats" }));
+    const panel = await within(canvasElement.ownerDocument.body).findByRole("dialog", {
+      name: "Chats",
+    });
+    await waitFor(() =>
+      expect(within(panel).getByRole("link", { name: conversations[0].title })).toBeVisible(),
+    );
+    const rename = within(panel).getByRole("button", { name: `Rename ${conversations[0].title}` });
+
+    await userEvent.click(rename);
+    await userEvent.keyboard("{Enter}");
+
+    // Past the next frame, when the panel would take focus back.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await expect(
+      within(panel).getByRole("button", { name: `Rename ${conversations[0].title}` }),
+    ).toHaveFocus();
+  },
+};

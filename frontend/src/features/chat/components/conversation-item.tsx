@@ -2,7 +2,7 @@
 
 import { Pencil } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { ConversationRead } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { DeleteConversationDialog } from "@/features/chat/components/delete-conversation-dialog";
@@ -26,7 +26,10 @@ export function ConversationItem({
   const [renaming, setRenaming] = useState(false);
   const renameButton = useRef<HTMLButtonElement>(null);
   const wasRenaming = useRef(false);
-  useEffect(() => {
+  // A layout effect, in the same step that removes the form's input: on narrow screens the chats
+  // are in a panel that takes focus for itself if it finds it lost, checking just after that step.
+  // A plain effect can run after the check, and the panel would keep focus.
+  useLayoutEffect(() => {
     if (wasRenaming.current && !renaming) {
       renameButton.current?.focus();
     }
