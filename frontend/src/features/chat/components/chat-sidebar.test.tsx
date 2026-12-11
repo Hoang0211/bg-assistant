@@ -99,4 +99,19 @@ describe("ChatSidebar", () => {
       await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     },
   );
+
+  it("keeps the panel open when Escape cancels a rename in it", async () => {
+    const { title } = conversations[1];
+    renderAt("/");
+    fireEvent.click(screen.getByRole("button", { name: "Chats" }));
+    const panel = await screen.findByRole("dialog", { name: "Chats" });
+    fireEvent.click(await within(panel).findByRole("button", { name: `Rename ${title}` }));
+
+    fireEvent.keyDown(within(panel).getByRole("textbox", { name: "Chat title" }), {
+      key: "Escape",
+    });
+
+    expect(await within(panel).findByRole("link", { name: title })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Chats" })).toBeInTheDocument();
+  });
 });

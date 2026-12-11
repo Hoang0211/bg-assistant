@@ -73,6 +73,8 @@ export function RenameConversationForm({
         autoFocus
         onKeyDown={(event) => {
           if (event.key === "Escape") {
+            // It cancels the rename only, not also the panel the chats are in on narrow screens.
+            event.stopPropagation();
             onDone();
           }
         }}
