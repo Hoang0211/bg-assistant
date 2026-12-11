@@ -84,7 +84,55 @@ describe("linkCitations", () => {
       [catan],
       "See [Azul p. 8].",
     ],
+    [
+      "splits a list of pages into a citation for each, linked on its own",
+      "See [Catan pp. 8, 10].",
+      [catan],
+      "See [\\[Catan p. 8\\]](/rulebooks/1?page=8) [\\[Catan p. 10\\]](/rulebooks/1?page=10).",
+    ],
+    [
+      "splits a list of a page and a range",
+      "See [Catan pp. 8, 9–10].",
+      [catan],
+      "See [\\[Catan p. 8\\]](/rulebooks/1?page=8) [\\[Catan pp. 9–10\\]](/rulebooks/1?page=9).",
+    ],
+    [
+      "splits a list joined by and",
+      "See [Catan pp. 8 and 10].",
+      [catan],
+      "See [\\[Catan p. 8\\]](/rulebooks/1?page=8) [\\[Catan p. 10\\]](/rulebooks/1?page=10).",
+    ],
+    [
+      "splits a list ending in a comma and and",
+      "See [Catan pp. 8, 9, and 10].",
+      [catan],
+      "See [\\[Catan p. 8\\]](/rulebooks/1?page=8) [\\[Catan p. 9\\]](/rulebooks/1?page=9) [\\[Catan p. 10\\]](/rulebooks/1?page=10).",
+    ],
+    [
+      "splits a list with no space after its comma",
+      "See [Catan pp. 8,10].",
+      [catan],
+      "See [\\[Catan p. 8\\]](/rulebooks/1?page=8) [\\[Catan p. 10\\]](/rulebooks/1?page=10).",
+    ],
+    [
+      "reads a range of one page in a list as that page",
+      "See [Catan pp. 8, 9–9].",
+      [catan],
+      "See [\\[Catan p. 8\\]](/rulebooks/1?page=8) [\\[Catan p. 9\\]](/rulebooks/1?page=9).",
+    ],
+    [
+      "leaves a listed page no excerpt holds as text, linking the others",
+      "See [Catan pp. 8, 12].",
+      [catan],
+      "See [\\[Catan p. 8\\]](/rulebooks/1?page=8) [Catan p. 12].",
+    ],
     ["leaves other brackets alone", "Pick [one] of them.", [catan], "Pick [one] of them."],
+    [
+      "leaves a bracket with words after its pages alone",
+      "See [Catan pp. 8 for setup].",
+      [catan],
+      "See [Catan pp. 8 for setup].",
+    ],
   ])("%s", (_, text, citations, expected) => {
     expect(linkCitations(text, citations)).toBe(expected);
   });
