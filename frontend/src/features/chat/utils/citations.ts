@@ -54,10 +54,10 @@ export function linkCitations(text: string, citations: Citation[]): string {
  */
 export function citableExcerpts(messages: HistoryMessage[]): Citation[][] {
   const citable: Citation[][] = [];
-  let sofar: Citation[] = [];
+  let collected: Citation[] = [];
   for (const message of messages) {
-    sofar = [...message.citations, ...sofar];
-    citable.push(sofar);
+    collected = [...message.citations, ...collected];
+    citable.push(collected);
   }
   return citable;
 }
