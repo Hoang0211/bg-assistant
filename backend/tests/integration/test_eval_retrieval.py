@@ -7,7 +7,7 @@ from app.config import get_settings
 from app.db.models import EMBEDDING_DIMENSION, Chunk, ChunkType, Game, Rulebook
 from app.evaluation.metrics import Place
 from app.evaluation.questions import ExpectedPlace, GoldenQuestion
-from app.evaluation.retrieval import QuestionResult, evaluate_question, family_game_ids
+from app.evaluation.retrieval import QuestionResult, Scores, evaluate_question, family_game_ids
 from app.ingestion.embedder import FakeEmbedder
 
 QUESTION = GoldenQuestion(
@@ -15,6 +15,9 @@ QUESTION = GoldenQuestion(
     game="Base",
     question="Who goes first?",
     expected=[ExpectedPlace(file="Base.pdf", pages=[2])],
+    # Three parts: one in the first result (and, by another wording, only in a chunk outside the
+    # top), one in the second and one in no chunk.
+    phrases=[["the youngest", "youngest starts"], ["who is it"], ["the oldest"]],
     answer="The youngest player.",
     tags=[],
 )
@@ -62,16 +65,20 @@ async def _add_chunk(
 
 
 async def _add_ranked_chunks(db_session: AsyncSession, embedder: FakeEmbedder) -> None:
-    """A miss and two hits, which hybrid search ranks miss first."""
+    """Three chunks, which hybrid search ranks: a phrase hit off the expected page, a phrase
+    and page hit, then another phrase hit off the expected page. So 3 chunks are phrase hits and
+    1 is a page hit."""
     query = embedder.embed_query(QUESTION.question)
     _, rulebook = await _add_game(db_session, "Base")
-    # Hybrid search ranks them by distance to the query: the miss, then one hit, then the other.
-    # Full-text search drops "Who is it?" as all stop words, so only the distance counts.
-    await _add_chunk(db_session, rulebook, (5, 5), "Setup.", query)
+    # Hybrid search ranks them by distance to the query, as full-text search finds none: it drops
+    # "Who is it?" as all stop words, and no chunk has the question's other words.
+    await _add_chunk(db_session, rulebook, (5, 5), "Setup: the youngest.", query)
     await _add_chunk(
         db_session, rulebook, (2, 3), "Who is it?", [1.0, *[0.0] * (EMBEDDING_DIMENSION - 1)]
     )
-    await _add_chunk(db_session, rulebook, (1, 2), "Setup.", [-value for value in query])
+    await _add_chunk(
+        db_session, rulebook, (6, 6), "The youngest starts.", [-value for value in query]
+    )
 
 
 async def test_family_game_ids_returns_a_base_game_and_its_expansions(
@@ -107,8 +114,8 @@ async def test_evaluate_question_scores_the_top_search_results(db_session: Async
     assert result == QuestionResult(
         question=QUESTION,
         places=[Place("Base.pdf", 5, 5), Place("Base.pdf", 2, 3)],
-        hits=[False, True],
-        recall=1.0,
-        reciprocal_rank=0.5,
-        ndcg=HIT_AT_2 / (1 + HIT_AT_2),
+        by_phrase=Scores(hits=[True, True], recall=2 / 3, reciprocal_rank=1.0, ndcg=1.0),
+        by_page=Scores(hits=[False, True], recall=1.0, reciprocal_rank=0.5, ndcg=HIT_AT_2),
+        parts_found=2,
+        unmatched_phrases=["the oldest"],
     )

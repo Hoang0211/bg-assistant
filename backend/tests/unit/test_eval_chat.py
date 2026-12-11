@@ -55,6 +55,7 @@ QUESTION = GoldenQuestion(
     game="Catan",
     question="What happens on a 7?",
     expected=[ExpectedPlace(file="Catan.pdf", pages=[9])],
+    phrases=[["the robber"]],
     answer="The robber moves.",
     tags=["table"],
 )

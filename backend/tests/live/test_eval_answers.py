@@ -22,6 +22,7 @@ async def test_answer_question_and_judge_answer_grade_a_supported_answer_correct
         game="Base",
         question="How many cards does each player draw at the start?",
         expected=[],
+        phrases=[["5 cards"]],
         answer="5 cards.",
         tags=[],
     )

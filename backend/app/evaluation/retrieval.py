@@ -7,20 +7,36 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
 from app.db.models import Chunk, Game, Rulebook
-from app.evaluation.metrics import Place, is_hit, ndcg, recall, reciprocal_rank
+from app.evaluation.metrics import (
+    Place,
+    found_parts,
+    is_hit,
+    ndcg,
+    phrases_in_no_chunk,
+    recall,
+    reciprocal_rank,
+)
 from app.evaluation.questions import GoldenQuestion
 from app.ingestion.embedder import Embedder
 from app.retrieval.hybrid import hybrid_search
 
 
 @dataclass(frozen=True)
-class QuestionResult:
-    question: GoldenQuestion
-    places: list[Place]  # where each of the top results is printed, best first
-    hits: list[bool]
+class Scores:
+    hits: list[bool]  # whether each of the top results is a hit, best first
     recall: float
     reciprocal_rank: float
     ndcg: float
+
+
+@dataclass(frozen=True)
+class QuestionResult:
+    question: GoldenQuestion
+    places: list[Place]  # where each of the top results is printed, best first
+    by_phrase: Scores  # a hit contains one of the answer's phrases
+    by_page: Scores  # a hit covers an expected page
+    parts_found: int  # how many of the answer's parts the top results find
+    unmatched_phrases: list[str]  # the question's phrases no chunk in its game family contains
 
 
 async def family_game_ids(session: AsyncSession, game_name: str) -> list[int]:
@@ -37,13 +53,15 @@ async def family_game_ids(session: AsyncSession, game_name: str) -> list[int]:
     return list(ids)
 
 
-async def _places(session: AsyncSession, game_ids: list[int]) -> dict[int, Place]:
+async def _chunks(session: AsyncSession, game_ids: list[int]) -> dict[int, tuple[Place, str]]:
     rows = await session.execute(
-        select(Chunk.id, Rulebook.filename, Chunk.page_start, Chunk.page_end)
+        select(Chunk.id, Rulebook.filename, Chunk.page_start, Chunk.page_end, Chunk.content)
         .join(Rulebook, Rulebook.id == Chunk.rulebook_id)
         .where(Chunk.game_id.in_(game_ids))
     )
-    return {chunk_id: Place(file, start, end) for chunk_id, file, start, end in rows}
+    return {
+        chunk_id: (Place(file, start, end), content) for chunk_id, file, start, end, content in rows
+    }
 
 
 async def evaluate_question(
@@ -52,19 +70,45 @@ async def evaluate_question(
     settings: Settings,
     question: GoldenQuestion,
 ) -> QuestionResult:
-    """Search the question's game family and score the results (the top `search_results`)."""
+    """Search the question's game family and score the results (the top `search_results`), by
+    phrase and by page.
+
+    By phrase, recall is the share of the answer's parts found, so a result that finds only one
+    of two parts scores 0.5; by page, it's 1 if any result is a hit.
+    """
     k = settings.search_results
     game_ids = await family_game_ids(session, question.game)
-    places = await _places(session, game_ids)
+    chunks = await _chunks(session, game_ids)
     results = await hybrid_search(session, embedder, settings, question.question, game_ids)
-    top = [places[result.chunk_id] for result in results]
-    hits = [is_hit(place, question.expected) for place in top]
-    relevant_count = sum(is_hit(place, question.expected) for place in places.values())
+    top = [chunks[result.chunk_id] for result in results]
+
+    found = [found_parts(content, question.phrases) for _, content in top]
+    parts_found = len(set().union(*found))
+    phrase_hits = [bool(parts) for parts in found]
+    phrase_relevant = sum(
+        bool(found_parts(content, question.phrases)) for _, content in chunks.values()
+    )
+
+    page_hits = [is_hit(place, question.expected) for place, _ in top]
+    page_relevant = sum(is_hit(place, question.expected) for place, _ in chunks.values())
+
     return QuestionResult(
         question=question,
-        places=top,
-        hits=hits,
-        recall=recall(hits),
-        reciprocal_rank=reciprocal_rank(hits),
-        ndcg=ndcg(hits, relevant_count, k),
+        places=[place for place, _ in top],
+        by_phrase=Scores(
+            hits=phrase_hits,
+            recall=parts_found / len(question.phrases),
+            reciprocal_rank=reciprocal_rank(phrase_hits),
+            ndcg=ndcg(phrase_hits, phrase_relevant, k),
+        ),
+        by_page=Scores(
+            hits=page_hits,
+            recall=recall(page_hits),
+            reciprocal_rank=reciprocal_rank(page_hits),
+            ndcg=ndcg(page_hits, page_relevant, k),
+        ),
+        parts_found=parts_found,
+        unmatched_phrases=phrases_in_no_chunk(
+            [content for _, content in chunks.values()], question.phrases
+        ),
     )
