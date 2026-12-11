@@ -22,6 +22,7 @@ from app.ingestion.embedder import FakeEmbedder
 from app.llm.base import Completion, StructuredCompletion, Usage
 from app.llm.fake import FakeLLMProvider
 from app.retrieval.hybrid import SearchResult, format_excerpt
+from tests.helpers import RecordingReranker
 
 SETTINGS = Settings(
     chat_model="chat",
@@ -38,6 +39,7 @@ QUESTION = GoldenQuestion(
     game="Base",
     question="What happens on a 7?",
     expected=[ExpectedPlace(file="Base.pdf", pages=[2])],
+    phrases=[["the robber"]],
     answer="The robber moves.",
     tags=["table"],
 )
@@ -154,7 +156,7 @@ async def test_check_answer_answers_from_the_search_results_and_judges_the_answe
         ]
     )
 
-    result = await check_answer(db_session, embedder, llm, SETTINGS, QUESTION)
+    result = await check_answer(db_session, embedder, None, llm, SETTINGS, QUESTION)
 
     assert result == AnswerResult(
         question=QUESTION,
@@ -171,13 +173,26 @@ async def test_check_answer_answers_from_the_search_results_and_judges_the_answe
     ]
 
 
+async def test_check_answer_searches_with_the_given_reranker(db_session: AsyncSession) -> None:
+    embedder = await _add_robber_chunk(db_session)
+    reranker = RecordingReranker()
+    reply = JudgeReply(reason="Same fact.", verdict=Verdict.CORRECT)
+    llm = FakeLLMProvider(
+        ["The robber moves [p. 2].", StructuredCompletion(reply, True, Usage(0, 0, 0, 0))]
+    )
+
+    await check_answer(db_session, embedder, reranker, llm, SETTINGS, QUESTION)
+
+    assert reranker.calls == [(QUESTION.question, ["Robber\n\nOn a 7, move the robber."])]
+
+
 async def test_check_answer_counts_a_missing_verdict_as_wrong(db_session: AsyncSession) -> None:
     embedder = await _add_robber_chunk(db_session)
     llm = FakeLLMProvider(
         ["The robber moves [p. 2].", StructuredCompletion(None, False, Usage(40, 0, 50, 50))]
     )
 
-    result = await check_answer(db_session, embedder, llm, SETTINGS, QUESTION)
+    result = await check_answer(db_session, embedder, None, llm, SETTINGS, QUESTION)
 
     assert (result.verdict, result.reason) == (
         Verdict.WRONG,
@@ -197,7 +212,7 @@ def test_format_answer_report_counts_the_verdicts_and_lists_each_question() -> N
     assert report == (
         "# Answer check: 2026-11-21 14:05\n"
         "\n"
-        "- Each question's top 2 chunks from hybrid search go to chat, which answers from them"
+        "- Each question's chunks, hybrid search's top 2, go to chat, which answers from them"
         " only; judge grades the answer against the golden answer.\n"
         "- Correct: the golden answer's facts, none contradicted. Partial: only some of them, or"
         ' a hedge. Wrong: a contradiction, the main fact missing, or "not covered".\n'

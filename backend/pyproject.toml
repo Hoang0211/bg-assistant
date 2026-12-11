@@ -80,6 +80,7 @@ env = [
     "D:OPENAI_API_KEY=",
     "LANGSMITH_TRACING=false",
     "RUN_INGESTION_WORKER=false",
+    "RERANK=false",
 ]
 
 [tool.coverage.run]

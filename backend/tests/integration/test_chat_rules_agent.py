@@ -10,7 +10,7 @@ from app.chat.tools import find_games, format_games
 from app.config import get_settings
 from app.db.models import Chunk
 from app.llm.fake import FakeLLMProvider
-from tests.helpers import add_game, add_rulebook, chat_runtime
+from tests.helpers import RecordingReranker, add_game, add_rulebook, chat_runtime
 
 QUESTION = HumanMessage("Can ships move past the robber?")
 
@@ -81,6 +81,19 @@ async def test_run_tools_returns_the_excerpts_with_their_citations_and_saves_the
         )
     ]
     assert (update.get("game_id"), update.get("expansion_ids")) == (catan.id, [seafarers.id])
+
+
+async def test_run_tools_searches_with_the_chats_reranker(
+    db_session: AsyncSession, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    catan = await add_game(db_session, "Catan")
+    await add_rulebook(db_session, catan, chunks=["Ships can't pass the pirate."])
+    reranker = RecordingReranker()
+    state = _state("search_rules", game_id=catan.id, expansion_ids=[], query="ships")
+
+    await run_tools(state, chat_runtime(FakeLLMProvider([]), sessionmaker, reranker=reranker))
+
+    assert reranker.calls == [("ships", ["Ships can't pass the pirate."])]
 
 
 async def test_run_tools_saves_no_scope_when_a_search_finds_nothing(

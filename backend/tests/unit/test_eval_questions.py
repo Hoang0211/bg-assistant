@@ -1,17 +1,32 @@
+import json
 from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
 
 from app.evaluation.library import LibraryExpansion, LibraryGame, read_library
 from app.evaluation.questions import ExpectedPlace, GoldenQuestion, read_questions
 
 
-def test_read_questions_reads_each_question(tmp_path: Path) -> None:
+def _write_question(tmp_path: Path, phrases: list[list[str]]) -> Path:
     path = tmp_path / "questions.json"
+    question = {
+        "id": "q-1",
+        "game": "Base",
+        "question": "How?",
+        "expected": [{"file": "base.pdf", "pages": [3]}],
+        "phrases": phrases,
+        "answer": "Like this.",
+        "tags": ["table"],
+    }
     path.write_text(
-        '{"about": "ignored", "tags": {}, "questions": [{"id": "q-1", "game": "Base",'
-        ' "question": "How?", "expected": [{"file": "base.pdf", "pages": [3]}],'
-        ' "answer": "Like this.", "tags": ["table"]}]}',
-        encoding="utf-8",
+        json.dumps({"about": "ignored", "tags": {}, "questions": [question]}), encoding="utf-8"
     )
+    return path
+
+
+def test_read_questions_reads_each_question(tmp_path: Path) -> None:
+    path = _write_question(tmp_path, [["like this"], ["this way", "so"]])
 
     assert read_questions(path) == [
         GoldenQuestion(
@@ -19,10 +34,24 @@ def test_read_questions_reads_each_question(tmp_path: Path) -> None:
             game="Base",
             question="How?",
             expected=[ExpectedPlace(file="base.pdf", pages=[3])],
+            phrases=[["like this"], ["this way", "so"]],
             answer="Like this.",
             tags=["table"],
         )
     ]
+
+
+@pytest.mark.parametrize(
+    "phrases",
+    [[], [[]], [["like this"], [""]], [[" "]], [["**"]], [["__"]]],
+)
+def test_read_questions_rejects_a_question_without_phrases_or_with_one_that_matches_all(
+    tmp_path: Path, phrases: list[list[str]]
+) -> None:
+    path = _write_question(tmp_path, phrases)
+
+    with pytest.raises(ValidationError):
+        read_questions(path)
 
 
 def test_golden_questions_match_the_library() -> None:

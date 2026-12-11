@@ -1,5 +1,5 @@
 {
-  "about": "Golden questions for the retrieval eval, written from the rulebook PDFs before looking at any retrieval results. game is the game the question is asked about. expected lists where the answer is printed: each rulebook file with its PDF page numbers; a retrieved chunk from one of those rulebooks that overlaps one of its pages is a hit. answer is a short paraphrase, for checking by hand and for the answer judge in milestone 6. The PDFs are not committed: each file is matched to a rulebook with that filename in the library.",
+  "about": "Golden questions for the retrieval eval, written from the rulebook PDFs before looking at any retrieval results. game is the game the question is asked about. expected lists where the answer is printed: each rulebook file with its PDF page numbers; a retrieved chunk from one of those rulebooks that overlaps one of its pages is a page hit. phrases lists each part of the answer as a few words copied from the rulebook, with other wordings where the rulebook says it in more than one place; a retrieved chunk containing one of a part's phrases (ignoring case, spacing and Markdown symbols) finds that part, and is a phrase hit. answer is a short paraphrase, for checking by hand and for the answer judge in milestone 6. The PDFs are not committed: each file is matched to a rulebook with that filename in the library.",
   "tags": {
     "picture-text": "the answer is inside a picture region, so the parser has to read it from the page image",
     "ocr": "the page is a scanned image with no text layer, so all its text comes from OCR",
@@ -22,6 +22,9 @@
           "pages": [1]
         }
       ],
+      "phrases": [
+        ["take the first two cards from the deck"]
+      ],
       "answer": "Draw the top two cards of the deck, keep one and discard the other face up on a discard pile of your choice; or take the top card of either discard pile.",
       "tags": []
     },
@@ -35,6 +38,9 @@
           "pages": [1]
         }
       ],
+      "phrases": [
+        ["40 / 35 / 30 points"]
+      ],
       "answer": "35 (40 with two players, 30 with four).",
       "tags": []
     },
@@ -47,6 +53,9 @@
           "file": "SSAP_EN.pdf",
           "pages": [1]
         }
+      ],
+      "phrases": [
+        ["bet lost! they score only the color bonus"]
       ],
       "answer": "The bet is lost, so the player who called it scores only their colour bonus, and the others score the points on their cards.",
       "tags": []
@@ -65,6 +74,10 @@
           "pages": [1]
         }
       ],
+      "phrases": [
+        ["places all 4 mermaids"],
+        ["if 3 mermaids are played"]
+      ],
       "answer": "Yes, by placing all 4 mermaid cards in front of you; while Extra Pepper's Dance of the Mermaids event applies to you, 3 are enough (an event applies to everyone in the round it's revealed, then only to the player who holds it).",
       "tags": ["reworded", "multi-page", "expansion-dependent"]
     },
@@ -82,6 +95,10 @@
           "pages": [1]
         }
       ],
+      "phrases": [
+        ["0, 3, 6, 9, or 12 points"],
+        ["each octopus card scores 1 point"]
+      ],
       "answer": "6 points (1/2/3/4/5 octopus score 0/3/6/9/12); while Extra Pepper's Kraken event applies to you, each octopus scores 1, so 3 points (an event applies to everyone in the round it's revealed, then only to the player who holds it).",
       "tags": ["multi-page", "expansion-dependent"]
     },
@@ -94,6 +111,9 @@
           "file": "SSAP_EXTRA_SALT_EN.pdf",
           "pages": [2]
         }
+      ],
+      "phrases": [
+        ["can only draw the first card from the deck"]
       ],
       "answer": "On their next turn, the opponents may only draw the top card of the deck; they can't play cards or end the round.",
       "tags": ["expansion"]
@@ -108,6 +128,9 @@
           "pages": [3]
         }
       ],
+      "phrases": [
+        ["replace a missing collector card"]
+      ],
       "answer": "Yes; it replaces a missing collector card if you already have at least one card of that collection, and can't score more than that collection's maximum.",
       "tags": ["expansion", "reworded"]
     },
@@ -120,6 +143,9 @@
           "file": "SSAP_EXTRA_SALT_EN.pdf",
           "pages": [4]
         }
+      ],
+      "phrases": [
+        ["orange x 1"]
       ],
       "answer": "1 (the colour legend lists each colour's card count for the base game and Extra Salt together, with its ColorADD symbol).",
       "tags": ["expansion", "picture-text"]
@@ -134,6 +160,9 @@
           "pages": [1]
         }
       ],
+      "phrases": [
+        ["must reach 10 points (instead of 7)"]
+      ],
       "answer": "The Treasure Chest; a player needs 10 points instead of 7 to end the round.",
       "tags": ["expansion"]
     },
@@ -146,6 +175,9 @@
           "file": "SSAP_EXTRA_PEPPER_EN.pdf",
           "pages": [1]
         }
+      ],
+      "phrases": [
+        ["cannot have more than one event card"]
       ],
       "answer": "No; at most one, so when you'd get a second you choose which one to keep.",
       "tags": ["expansion"]
@@ -160,6 +192,9 @@
           "pages": [4]
         }
       ],
+      "phrases": [
+        ["for 3 players, remove 1s, 11s, and 12s"]
+      ],
       "answer": "Remove the 1s, 11s and 12s (with 4 or 5 players remove the 11s and 12s; with 6, use every suited card).",
       "tags": ["ocr"]
     },
@@ -172,6 +207,9 @@
           "file": "Rebel_Princess_Deluxe_Edition_EN.pdf",
           "pages": [9]
         }
+      ],
+      "phrases": [
+        ["cannot start a trick with a card from the prince suit"]
       ],
       "answer": "Not at first; only after a player who is void in the led suit has played a Prince (the Frog doesn't count), or if your hand holds only Princes.",
       "tags": ["ocr"]
@@ -186,6 +224,9 @@
           "pages": [11]
         }
       ],
+      "phrases": [
+        ["frog at the end of a round receives 5 proposals"]
+      ],
       "answer": "The Frog (Pets 8) is worth 5 marriage proposals; each Prince is worth 1.",
       "tags": ["ocr", "reworded"]
     },
@@ -198,6 +239,10 @@
           "file": "Rebel_Princess_Deluxe_Edition_EN.pdf",
           "pages": [13]
         }
+      ],
+      "phrases": [
+        ["the player with the fewest proposals is the winner"],
+        ["ties are broken in favor of the player"]
       ],
       "answer": "The player with the fewest proposals after 5 rounds; ties go to the player who scored zero or fewer in the most rounds, then to an extra round with a random black-hourglass Round card.",
       "tags": ["ocr"]
@@ -212,6 +257,9 @@
           "pages": [14]
         }
       ],
+      "phrases": [
+        ["princess powers, round card effects, then basic rules"]
+      ],
       "answer": "The Princess power; the order is Princess powers, then Round card effects, then the basic rules.",
       "tags": ["ocr", "callout"]
     },
@@ -224,6 +272,10 @@
           "file": "Splendor_EN.pdf",
           "pages": [2]
         }
+      ],
+      "phrases": [
+        ["return 3 of each gem color to the box"],
+        ["only reveal 3 noble tiles"]
       ],
       "answer": "Return 3 pieces of each gem colour to the box (4 of each left), keep all the gold, and reveal 3 Noble tiles.",
       "tags": ["reworded"]
@@ -238,6 +290,9 @@
           "pages": [2]
         }
       ],
+      "phrases": [
+        ["at least 4 pieces available in that color"]
+      ],
       "answer": "Only when at least 4 pieces of that colour are in the supply before you take them.",
       "tags": []
     },
@@ -250,6 +305,9 @@
           "file": "Splendor_EN.pdf",
           "pages": [2]
         }
+      ],
+      "phrases": [
+        ["if you have more than 10 pieces"]
       ],
       "answer": "10 at the end of your turn; with more, return pieces of your choice to the supply until you have 10.",
       "tags": ["reworded"]
@@ -264,6 +322,9 @@
           "pages": [2]
         }
       ],
+      "phrases": [
+        ["from the corresponding deck to replace it"]
+      ],
       "answer": "It is refilled straight away from that level's deck, so there are always 4 face-up cards of each level unless that deck runs out.",
       "tags": ["reworded"]
     },
@@ -276,6 +337,9 @@
           "file": "Splendor_EN.pdf",
           "pages": [2]
         }
+      ],
+      "phrases": [
+        ["purchased the fewest development cards wins"]
       ],
       "answer": "The one who bought fewer development cards; if still tied, they share the victory.",
       "tags": []
@@ -290,6 +354,9 @@
           "pages": [5, 11]
         }
       ],
+      "phrases": [
+        ["must select half (rounded down)", "if you have 9 resource cards, you discard 4"]
+      ],
       "answer": "4; anyone with more than 7 cards discards half, rounded down.",
       "tags": ["multi-page"]
     },
@@ -302,6 +369,10 @@
           "file": "Catan_EN.pdf",
           "pages": [5, 7]
         }
+      ],
+      "phrases": [
+        ["bought during the same turn"],
+        ["victory point card that brings you to 10 points"]
       ],
       "answer": "No, except a victory point card that brings you to 10 points; you can play only one development card per turn, at any time, even before rolling.",
       "tags": ["multi-page"]
@@ -316,6 +387,9 @@
           "pages": [3]
         }
       ],
+      "phrases": [
+        ["6 & 8 | 14%"]
+      ],
       "answer": "About 14% (6 and 8 are each 14%; 7 is 17%).",
       "tags": ["picture-text", "reworded"]
     },
@@ -328,6 +402,9 @@
           "file": "Catan_EN.pdf",
           "pages": [9]
         }
+      ],
+      "phrases": [
+        ["does not permit you to trade any other resource type"]
       ],
       "answer": "No; a special harbor gives 2:1 only for its own resource, and no better rate (not even 3:1) for others, so wool trades at 4:1 unless the player also has a generic 3:1 harbor.",
       "tags": []
@@ -342,6 +419,9 @@
           "pages": [7, 11, 12]
         }
       ],
+      "phrases": [
+        ["the robber starts the game there", "the robber begins the game in the desert", "place the robber in the desert"]
+      ],
       "answer": "On the desert, the only hex that produces nothing.",
       "tags": ["short-section", "multi-page"]
     },
@@ -354,6 +434,9 @@
           "file": "Power_Grid_EN.pdf",
           "pages": [2, 7]
         }
+      ],
+      "phrases": [
+        ["the player who supplies the most cities with power wins", "supply electricity to the most cities"]
       ],
       "answer": "Build a network of cities and power them; the player who can supply electricity to the most cities at the end wins.",
       "tags": ["short-section", "multi-page"]
@@ -368,6 +451,10 @@
           "pages": [3, 7]
         }
       ],
+      "phrases": [
+        ["each player can have only 3 power plants"],
+        ["both of them can own up to 4 power plants", "maximum number of power plants owned by a player"]
+      ],
       "answer": "At most 3 (4 in a two-player game, from the player-count table on p. 7); buying one more means discarding one, moving its resources to matching plants that have room or returning them to the supply.",
       "tags": ["table", "multi-page"]
     },
@@ -380,6 +467,9 @@
           "file": "Power_Grid_EN.pdf",
           "pages": [3]
         }
+      ],
+      "phrases": [
+        ["the player among them with the largest-numbered power plant"]
       ],
       "answer": "The one with the largest-numbered power plant.",
       "tags": ["reworded"]
@@ -394,6 +484,11 @@
           "pages": [7]
         }
       ],
+      "phrases": [
+        ["the game ends immediately after phase 4"],
+        ["number of connected cities to trigger game end"],
+        ["the player with the most remaining money wins"]
+      ],
       "answer": "Right after phase 4 once a player has the end-game number of cities (21 / 17 / 17 / 15 / 14 for 2 to 6 players, from the table; the text only says 17); the player who powers the most cities wins, then the most money, then the most cities.",
       "tags": ["table"]
     },
@@ -406,6 +501,10 @@
           "file": "Power_Grid_EN.pdf",
           "pages": [6, 7]
         }
+      ],
+      "phrases": [
+        ["after a player has built his 7th city"],
+        ["number of connected cities to trigger step 2"]
       ],
       "answer": "Before bureaucracy in the round a player reaches the Step 2 number of cities (7; 10 with 2 players, 6 with 6, from the table on p. 7); the lowest power plant is removed once, and each city can now take a second house for 15 Elektro.",
       "tags": ["callout", "table", "multi-page"]

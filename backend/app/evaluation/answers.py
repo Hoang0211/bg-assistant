@@ -13,7 +13,9 @@ from app.evaluation.questions import GoldenQuestion
 from app.evaluation.retrieval import family_game_ids
 from app.ingestion.embedder import Embedder
 from app.llm.base import Completion, LLMProvider, StructuredCompletion
-from app.retrieval.hybrid import SearchResult, format_excerpt, hybrid_search
+from app.retrieval.hybrid import SearchResult, format_excerpt
+from app.retrieval.reranker import Reranker
+from app.retrieval.search import describe_search, search
 
 logger = logging.getLogger(__name__)
 
@@ -113,13 +115,14 @@ async def judge_answer(
 async def check_answer(
     session: AsyncSession,
     embedder: Embedder,
+    reranker: Reranker | None,
     llm: LLMProvider,
     settings: Settings,
     question: GoldenQuestion,
 ) -> AnswerResult:
-    """Search the question's game family with hybrid search, answer from the top, judge it."""
+    """Search the question's game family as chat does, answer from the top, judge it."""
     game_ids = await family_game_ids(session, question.game)
-    results = await hybrid_search(session, embedder, settings, question.question, game_ids)
+    results = await search(session, embedder, reranker, settings, question.question, game_ids)
     answer = await answer_question(llm, settings, question.question, results)
     if not answer.complete:
         logger.warning("%s's answer was cut off at the output-token cap", question.id)
@@ -153,9 +156,9 @@ def format_answer_report(results: list[AnswerResult], settings: Settings, now: d
     lines = [
         f"# Answer check: {now:%Y-%m-%d %H:%M}",
         "",
-        f"- Each question's top {settings.search_results} chunks from hybrid search go to"
-        f" {settings.chat_model}, which answers from them only; {settings.judge_model} grades"
-        " the answer against the golden answer.",
+        f"- Each question's chunks, {describe_search(settings)}, go to {settings.chat_model},"
+        f" which answers from them only; {settings.judge_model} grades the answer against the"
+        " golden answer.",
         "- Correct: the golden answer's facts, none contradicted. Partial: only some of them, or"
         ' a hedge. Wrong: a contradiction, the main fact missing, or "not covered".',
         "- The answers quote the rulebooks, so they're kept out of this report.",

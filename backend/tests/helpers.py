@@ -25,6 +25,7 @@ from app.ingestion.llm_parser import SaveMarkdown
 from app.ingestion.parsers import RulebookParser
 from app.llm.base import ChatReply, LLMProvider, ToolCall, Usage
 from app.retrieval.recommend import RecommendationFilter
+from app.retrieval.reranker import Reranker
 
 
 class SavedMarkdown:
@@ -119,18 +120,35 @@ def wanted(**asked: Any) -> RecommendationFilter:
     return RecommendationFilter(**{**nothing, **asked})
 
 
+class RecordingReranker:
+    """Scores each text from `scores` (0 if it isn't there) and records each call."""
+
+    def __init__(self, scores: dict[str, float] | None = None) -> None:
+        self.scores = scores or {}
+        self.calls: list[tuple[str, list[str]]] = []
+
+    def score(self, query: str, texts: list[str]) -> list[float]:
+        self.calls.append((query, texts))
+        return [self.scores.get(text, 0.0) for text in texts]
+
+
 def chat_context(
     llm: LLMProvider,
     sessionmaker: async_sessionmaker[AsyncSession] | None = None,
     settings: Settings | None = None,
+    reranker: Reranker | None = None,
 ) -> ChatContext:
-    """What a chat run is given, with the fake embedder and the test settings unless others are
-    given.
+    """What a chat run is given, with the fake embedder, no reranker and the test settings
+    unless others are given.
 
     Without a sessionmaker the sessions are bound to nothing, for runs that never open one.
     """
     return ChatContext(
-        settings or get_settings(), llm, sessionmaker or async_sessionmaker(), FakeEmbedder()
+        settings or get_settings(),
+        llm,
+        sessionmaker or async_sessionmaker(),
+        FakeEmbedder(),
+        reranker,
     )
 
 
@@ -139,10 +157,11 @@ def chat_runtime(
     sessionmaker: async_sessionmaker[AsyncSession] | None = None,
     stream: list[Any] | None = None,
     settings: Settings | None = None,
+    reranker: Reranker | None = None,
 ) -> Runtime[ChatContext]:
     """What a chat node gets in a run: the chat context and the custom stream."""
     return Runtime(
-        context=chat_context(llm, sessionmaker, settings),
+        context=chat_context(llm, sessionmaker, settings, reranker),
         stream_writer=(stream if stream is not None else []).append,
     )
 

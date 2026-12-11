@@ -26,6 +26,7 @@ from app.evaluation.library import Library, LibraryGame
 from app.evaluation.questions import GoldenQuestion
 from app.evaluation.usage import UsageMeter, add_usage
 from app.llm.base import LLMProvider, StructuredCompletion, Usage
+from app.retrieval.search import describe_search
 
 logger = logging.getLogger(__name__)
 
@@ -371,6 +372,7 @@ def format_chat_report(
         f"- Router {settings.fast_model}, rules agent {settings.chat_model}; {settings.judge_model}"
         " grades the answer against the golden answer, and whether the excerpts the agent found"
         " support it.",
+        f"- Each search: {describe_search(settings)}.",
         "- Cited: the answer's page citations. Outside: those no excerpt the agent found covers.",
         "- The answers quote the rulebooks, so they're kept out of this report.",
         f"- Tokens: {usage.input_tokens} in ({usage.cached_tokens} cached), {usage.output_tokens}"

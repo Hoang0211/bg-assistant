@@ -2,10 +2,21 @@ import math
 
 import pytest
 
-from app.evaluation.metrics import Place, is_hit, ndcg, recall, reciprocal_rank
+from app.evaluation.metrics import (
+    Place,
+    found_parts,
+    is_hit,
+    ndcg,
+    normalize,
+    phrases_in_no_chunk,
+    recall,
+    reciprocal_rank,
+)
 from app.evaluation.questions import ExpectedPlace
 
 EXPECTED = [ExpectedPlace(file="base.pdf", pages=[3]), ExpectedPlace(file="exp.pdf", pages=[1, 7])]
+# Two parts of an answer; the second can be found by either of its wordings.
+PHRASES = [["Bet lost!"], ["score only the color bonus", "only the colour bonus counts"]]
 
 
 @pytest.mark.parametrize(
@@ -22,6 +33,41 @@ def test_is_hit_accepts_a_chunk_covering_an_expected_page(place: Place) -> None:
 )
 def test_is_hit_rejects_a_chunk_off_the_expected_pages_or_files(place: Place) -> None:
     assert not is_hit(place, EXPECTED)
+
+
+@pytest.mark.parametrize(
+    ("text", "normalized"),
+    [
+        ("Bet Lost!", "bet lost!"),
+        ("**Bet** _lost_", "bet lost"),
+        ("| 6 & 8 | 14% |", "6 & 8 14%"),
+        ("> # Remember: \\*note", "remember: note"),
+        ("one\n\n  two\tthree", "one two three"),
+    ],
+)
+def test_normalize_lowers_case_and_drops_markdown_and_extra_spaces(
+    text: str, normalized: str
+) -> None:
+    assert normalize(text) == normalized
+
+
+@pytest.mark.parametrize(
+    ("content", "parts"),
+    [
+        ("Rules › Last Chance\n\n**Bet lost!** They score only the color bonus.", {0, 1}),
+        ("If the bet is lost, only the colour bonus counts.", {1}),
+        ("BET   LOST!", {0}),
+        ("They lost the bet.", set()),
+    ],
+)
+def test_found_parts_finds_each_part_by_any_of_its_phrases(content: str, parts: set[int]) -> None:
+    assert found_parts(content, PHRASES) == parts
+
+
+def test_phrases_in_no_chunk_lists_the_phrases_no_chunk_contains() -> None:
+    contents = ["**Bet lost!**", "They score only the color bonus."]
+
+    assert phrases_in_no_chunk(contents, PHRASES) == ["only the colour bonus counts"]
 
 
 def test_recall_is_one_when_any_result_is_a_hit() -> None:

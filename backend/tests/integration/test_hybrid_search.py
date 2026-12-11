@@ -154,7 +154,7 @@ async def test_hybrid_search_returns_fused_chunks_with_their_games_current_name(
     await db_session.flush()
 
     results = await hybrid_search(
-        db_session, embedder, _settings(), "ships", [base.id, expansion.id]
+        db_session, embedder, _settings(), "ships", [base.id, expansion.id], 5
     )
 
     assert results == [
@@ -181,7 +181,7 @@ async def test_hybrid_search_returns_fused_chunks_with_their_games_current_name(
     ]
 
 
-async def test_hybrid_search_returns_only_the_best_chunks_up_to_the_settings_count(
+async def test_hybrid_search_returns_only_the_best_chunks_up_to_the_limit(
     db_session: AsyncSession,
 ) -> None:
     embedder = FakeEmbedder()
@@ -190,9 +190,7 @@ async def test_hybrid_search_returns_only_the_best_chunks_up_to_the_settings_cou
     best = await _add_chunk(db_session, rulebook, "Ships carry trade.", query_vector)
     await _add_chunk(db_session, rulebook, "Ships sail.", _vector(0, 1))
 
-    results = await hybrid_search(
-        db_session, embedder, _settings(search_results=1), "ships", [game.id]
-    )
+    results = await hybrid_search(db_session, embedder, _settings(), "ships", [game.id], 1)
 
     assert [result.chunk_id for result in results] == [best.id]
 
@@ -207,8 +205,8 @@ async def test_hybrid_search_takes_only_the_settings_candidate_counts(
     await _add_chunk(db_session, rulebook, "Ships sail.", _vector(0, 0, 1))
     # One vector candidate and no full-text ones: the other vector match and the word match
     # are left out, though the search returns up to 5.
-    settings = _settings(vector_candidates=1, full_text_candidates=0, search_results=5)
+    settings = _settings(vector_candidates=1, full_text_candidates=0)
 
-    results = await hybrid_search(db_session, embedder, settings, "ships", [game.id])
+    results = await hybrid_search(db_session, embedder, settings, "ships", [game.id], 5)
 
     assert [result.chunk_id for result in results] == [nearest.id]
