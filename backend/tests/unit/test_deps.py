@@ -5,7 +5,7 @@ from fastapi import Request
 
 from app import main
 from app.api.deps import get_chat_context, get_chat_graph
-from app.llm.fake import FakeLLMProvider
+from app.llm.scripted import ScriptedLLMProvider
 
 REQUEST = cast(Request, SimpleNamespace(app=main.app))
 
@@ -25,6 +25,6 @@ async def test_get_chat_context_creates_it_on_the_first_chat_and_reuses_it() -> 
     assert created is None
     assert second is first
     # Tests always get the fake provider.
-    assert isinstance(first.llm, FakeLLMProvider)
+    assert isinstance(first.llm, ScriptedLLMProvider)
     assert first.sessionmaker is main.app.state.sessionmaker
     assert first.embedder is main.app.state.embedder

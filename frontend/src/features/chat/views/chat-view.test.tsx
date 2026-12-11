@@ -103,6 +103,12 @@ describe("NewChatView", () => {
     expect(sent).toEqual([{ text: "How do I set up?" }]);
   });
 
+  it("is headed New chat, for screen readers", () => {
+    renderView(<NewChatView />);
+
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("New chat");
+  });
+
   it("has the chat list fetched again as soon as the chat is started, while its reply is written", async () => {
     server.use(chatHandlers.send.loading);
     const client = renderView(<NewChatView />);
@@ -137,6 +143,14 @@ describe("ChatView", () => {
     expect(screen.getByRole("link", { name: "Catan FAQ" })).toBeInTheDocument();
     expect(await gameSelect()).toHaveValue("1");
     expect(screen.getByRole("combobox", { name: "Game" })).toBeDisabled();
+  });
+
+  it("is headed with the chat's title, for screen readers", async () => {
+    renderView(<ChatView conversationId={ROBBER} />);
+
+    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(
+      "How does the robber work?",
+    );
   });
 
   it("links a saved answer's citation to an earlier answer's excerpt", async () => {

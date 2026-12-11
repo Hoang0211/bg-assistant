@@ -56,7 +56,7 @@ bg-assistant/
 │  │  │                   and file storage), conversations.py (create, list, rename, delete
 │  │  │                   and cap conversations, send a message, and what one
 │  │  │                   shows when opened again); the API routes call these
-│  │  ├─ llm/             base.py (LLMProvider protocol), openai.py, fake.py
+│  │  ├─ llm/             base.py (LLMProvider protocol), openai.py, fake.py, scripted.py
 │  │  ├─ ingestion/       pdf_info.py (PyMuPDF: readable check, page count, page images, text
 │  │  │                   layer), llm_parser.py (page images → Markdown), markdown_elements.py
 │  │  │                   (Markdown → typed elements), parsers.py (the LLM parser, and a fake
@@ -273,7 +273,7 @@ Tests are written with each feature, not at the end. A milestone is done only wh
 - A Storybook story for every component state; story tests run interaction and a11y checks (violations fail the test), sharing MSW handlers with the unit tests.
 
 **End-to-end**
-- Playwright against the app with the fake LLM, so it's deterministic and needs no API key: adding a game with several PDFs (one of them already another game's), editing and deleting it, renaming, moving and deleting a rulebook, a rulebook's page (its PDF at a page, and an edit to its text), and, from milestone 9, a chat that asks for clarification and then cites a page, a recommendation request, and an out-of-scope question answered from the web.
+- Playwright against the app with the fake LLM, so it's deterministic and needs no API key. With `LLM_PROVIDER=fake` the app gets `ScriptedLLMProvider`, which writes the same text for every page parsed and scripts the chat from the message: the router and the recommendation filter read keywords ("recommend", "hello", "thanks", "N players", the library's genres named), and the rules agent runs its tools for real, asking which game when several match, citing the first excerpt a search finds, and offering a web search when the message says "online". The flows: adding a game with several PDFs (one of them already another game's), editing and deleting it, renaming, moving and deleting a rulebook, a rulebook's page (its PDF at a page, and an edit to its text), and, from milestone 9, a chat that asks for clarification and then cites a page, a recommendation request, and an out-of-scope question answered from the web.
 - The tests run on a stack of their own (`just e2e`: `docker-compose.e2e.yml` over the main file), started afresh: its own compose project, the database and uploads in memory, so each run starts empty and the dev library is never touched; `LLM_PROVIDER=fake`, whose provider writes the same short page for each page a parse asks for; and the embedding model mounted read-only from the host's Hugging Face cache, with the hub offline, so a missing model fails at once instead of being downloaded. Each test adds its own games through the API, with names and PDFs no other test has, so the tests can share the stack.
 
 ## Development and delivery

@@ -91,6 +91,8 @@ function Chat({ detail }: { detail: ConversationDetail | null }) {
 
   return (
     <div data-fill-window className="flex h-full flex-col gap-6">
+      {/* For screen readers, as every page has one; on screen the chat itself says what it is. */}
+      <h1 className="sr-only">{detail?.title ?? "New chat"}</h1>
       <ScopeSelector
         scope={{ game_id: scope.game_id ?? null, expansion_ids: scope.expansion_ids }}
         locked={detail !== null || busy}

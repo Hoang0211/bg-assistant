@@ -1,7 +1,8 @@
 # The end-to-end tests' stack, over docker-compose.yml (`just e2e`): a project of its own, so the
 # dev database and uploads are never touched; a database and uploads kept in memory, gone with the
-# containers; the fake LLM, so ingestion needs no API key; and the embedding model from the
-# host's Hugging Face cache (`just download-models`), so it isn't downloaded on each run.
+# containers; the fake LLM, so ingestion and the chat need no API key (backend/app/llm/scripted.py
+# scripts its chat); and the embedding model from the host's Hugging Face cache
+# (`just download-models`), so it isn't downloaded on each run.
 name: bg-assistant-e2e
 
 services:
