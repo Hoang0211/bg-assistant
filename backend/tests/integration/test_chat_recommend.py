@@ -100,3 +100,16 @@ async def test_query_games_returns_the_games_that_fit_as_cards(
             "relaxed": ["max_play_time"],
         }
     }
+
+
+async def test_query_games_searches_the_whole_library_when_the_chat_is_set_to_a_game(
+    db_session: AsyncSession, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    catan, azul = Game(name="Catan"), Game(name="Azul")
+    db_session.add_all([catan, azul])
+    await db_session.flush()
+    state: ChatState = {"messages": MESSAGES, "filters": wanted().model_dump(), "game_id": catan.id}
+
+    update = await query_games(state, chat_runtime(FakeLLMProvider([]), sessionmaker))
+
+    assert [card["name"] for card in update["recommendations"]["games"]] == ["Azul", "Catan"]
