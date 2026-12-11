@@ -4,7 +4,7 @@ import { noop, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, CircleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, ApiError, unwrap } from "@/api/client";
 import type { ChatScope, ConversationDetail } from "@/api/types";
 import { ErrorAlert } from "@/components/error-alert";
@@ -20,12 +20,35 @@ import { ScopeSelector } from "@/features/chat/components/scope-selector";
 import { useFollowEnd } from "@/features/chat/hooks/use-follow-end";
 import { useReplyStream } from "@/features/chat/hooks/use-reply-stream";
 import { citableExcerpts } from "@/features/chat/utils/citations";
+import type { Reply } from "@/features/chat/utils/reply";
 
 /** A message on its way: its text, and how many saved messages were shown when it was sent. */
 interface Sending {
   text: string;
   shown: number;
 }
+
+/** What the chat says under its messages about how the last reply ended. */
+interface Ending {
+  failure: string | null; // why it failed
+  stopped: boolean; // the user stopped it, so it wasn't saved
+}
+
+const NO_ENDING: Ending = { failure: null, stopped: false };
+
+function endingOf(reply: Reply): Ending {
+  return {
+    failure: reply.status === "failed" ? reply.error : null,
+    stopped: reply.status === "stopped",
+  };
+}
+
+/**
+ * How each new chat's first reply ended, kept from when it ends until the chat's own page shows
+ * it: that page opens once the reply ends, as a view of its own, so the new chat's view, which saw
+ * it end, can't show it.
+ */
+const firstReplyEndings = new Map<number, Ending>();
 
 /**
  * A chat: its messages, the question it waits on, the game it's about and the box for the next
@@ -39,21 +62,30 @@ interface Sending {
  * replies at once would each start from the same saved state, and the one saved last would drop
  * the other's messages; Stop takes its place. Once the reply ends, the chat is fetched again, so
  * its saved messages and game take the live reply's place; a failed reply leaves its error, and a
- * stopped one a note that it wasn't saved, since the backend's run stops before saving it.
+ * stopped one a note that it wasn't saved, since the backend's run stops before saving it. A new
+ * chat's first reply leaves them on the chat's own page (see `firstReplyEndings`).
  */
 function Chat({ detail }: { detail: ConversationDetail | null }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { reply, stream, stop, clear } = useReplyStream();
   const [sending, setSending] = useState<Sending | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
-  const [stopped, setStopped] = useState(false);
+  const [ending, setEnding] = useState<Ending>(
+    () => (detail && firstReplyEndings.get(detail.id)) ?? NO_ENDING,
+  );
   const [newScope, setNewScope] = useState<ChatScope>({ game_id: null, expansion_ids: [] });
   const { ref: messagesArea, atEnd, scrollToEnd } = useFollowEnd<HTMLElement>();
 
+  // Shown once: the ending handed over is dropped once this page has it.
+  const savedId = detail?.id;
+  useEffect(() => {
+    if (savedId !== undefined) {
+      firstReplyEndings.delete(savedId);
+    }
+  }, [savedId]);
+
   async function send(text: string) {
-    setFailure(null);
-    setStopped(false);
+    setEnding(NO_ENDING);
     // A new chat is started with its first message, which titles it; a failure throws to the form.
     let conversationId = detail?.id;
     if (conversationId === undefined) {
@@ -73,12 +105,12 @@ function Chat({ detail }: { detail: ConversationDetail | null }) {
       // Loaded before going, so the chat's page opens with its messages.
       // A failure is left for the page, which loads it again and shows the error.
       await queryClient.query(conversationQuery(conversationId)).catch(noop);
+      firstReplyEndings.set(conversationId, endingOf(ended));
       router.replace(`/chat/${conversationId}`);
       return;
     }
     await queryClient.invalidateQueries({ queryKey: conversationQuery(conversationId).queryKey });
-    setFailure(ended.status === "failed" ? ended.error : null);
-    setStopped(ended.status === "stopped");
+    setEnding(endingOf(ended));
     setSending(null);
     clear();
   }
@@ -132,13 +164,13 @@ function Chat({ detail }: { detail: ConversationDetail | null }) {
           {reply?.question && (
             <ChatQuestion question={reply.question} disabled onAnswer={() => undefined} />
           )}
-          {failure && (
+          {ending.failure && (
             <Alert variant="destructive">
               <CircleAlert aria-hidden="true" />
-              <AlertDescription>{failure}</AlertDescription>
+              <AlertDescription>{ending.failure}</AlertDescription>
             </Alert>
           )}
-          {stopped && (
+          {ending.stopped && (
             <p role="status" className="text-muted-foreground text-sm">
               You stopped the reply, so it wasn&apos;t saved.
             </p>

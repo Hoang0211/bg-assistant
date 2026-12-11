@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConversationCreate, ConversationDetail, MessageSend } from "@/api/types";
@@ -119,6 +119,36 @@ describe("NewChatView", () => {
     await waitFor(() => expect(listOutOfDate()).toBe(true));
     expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
   });
+
+  it.each([
+    ["stopped", chatHandlers.send.loading, "You stopped the reply, so it wasn't saved."],
+    ["failed", chatHandlers.send.error, "Something went wrong. Try again."],
+  ])(
+    "says on the chat's own page, once, that its first reply %s",
+    async (ended, sendHandler, note) => {
+      const created = { ...conversationDetails[0], id: 100 };
+      server.use(
+        sendHandler,
+        http.get(url("/chat/100"), () => HttpResponse.json<ConversationDetail>(created)),
+      );
+      renderView(<NewChatView />);
+
+      send("How do I set up?");
+      if (ended === "stopped") {
+        fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
+      }
+      await waitFor(() => expect(replace).toHaveBeenCalledWith("/chat/100"));
+      // The chat's page, which the new chat's view moves to.
+      cleanup();
+      renderView(<ChatView conversationId={100} />);
+
+      expect(await screen.findByText(note)).toBeInTheDocument();
+      cleanup();
+      renderView(<ChatView conversationId={100} />);
+      await gameSelect();
+      expect(screen.queryByText(note)).not.toBeInTheDocument();
+    },
+  );
 
   it("puts the message back with the reason when the chat can't be started", async () => {
     server.use(chatHandlers.create.ruleViolation);
