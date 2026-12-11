@@ -17,6 +17,7 @@ import { ChatQuestion } from "@/features/chat/components/chat-question";
 import { LiveReply } from "@/features/chat/components/live-reply";
 import { MessageForm } from "@/features/chat/components/message-form";
 import { ScopeSelector } from "@/features/chat/components/scope-selector";
+import { useAnnounce } from "@/features/chat/hooks/use-announce";
 import { useFollowEnd } from "@/features/chat/hooks/use-follow-end";
 import { useReplyStream } from "@/features/chat/hooks/use-reply-stream";
 import { citableExcerpts } from "@/features/chat/utils/citations";
@@ -51,6 +52,16 @@ function endingOf(reply: Reply): Ending {
 const firstReplyEndings = new Map<number, Ending>();
 
 /**
+ * What screen readers are told when a reply is done, since its text, cards or question appear
+ * without a word. A failed or stopped reply says so itself, in an alert or a status note.
+ */
+function doneAnnouncement(reply: Reply) {
+  return reply.question
+    ? `The assistant asked: ${reply.question.question}`
+    : "The assistant replied.";
+}
+
+/**
  * A chat: its messages, the question it waits on, the game it's about and the box for the next
  * message. `detail` is null for a new chat, which is started when its first message is sent, with
  * the game chosen so far, then opened at its own URL once the reply ends. It fills the window: the
@@ -63,12 +74,15 @@ const firstReplyEndings = new Map<number, Ending>();
  * the other's messages; Stop takes its place. Once the reply ends, the chat is fetched again, so
  * its saved messages and game take the live reply's place; a failed reply leaves its error, and a
  * stopped one a note that it wasn't saved, since the backend's run stops before saving it. A new
- * chat's first reply leaves them on the chat's own page (see `firstReplyEndings`).
+ * chat's first reply leaves them on the chat's own page (see `firstReplyEndings`). A message whose
+ * reply was never saved, such as one stopped before the page was opened again or left mid-reply,
+ * says so otherwise. A reply that's done is announced to screen readers (see `useAnnounce`).
  */
 function Chat({ detail }: { detail: ConversationDetail | null }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { reply, stream, stop, clear } = useReplyStream();
+  const announce = useAnnounce();
   const [sending, setSending] = useState<Sending | null>(null);
   const [ending, setEnding] = useState<Ending>(
     () => (detail && firstReplyEndings.get(detail.id)) ?? NO_ENDING,
@@ -86,6 +100,7 @@ function Chat({ detail }: { detail: ConversationDetail | null }) {
 
   async function send(text: string) {
     setEnding(NO_ENDING);
+    announce("");
     // A new chat is started with its first message, which titles it; a failure throws to the form.
     let conversationId = detail?.id;
     if (conversationId === undefined) {
@@ -99,6 +114,9 @@ function Chat({ detail }: { detail: ConversationDetail | null }) {
     const ended = await stream(conversationId, text);
     if (ended === null) {
       return; // the chat was left
+    }
+    if (ended.status === "done") {
+      announce(doneAnnouncement(ended));
     }
     void queryClient.invalidateQueries({ queryKey: conversationsQuery().queryKey });
     if (detail === null) {
@@ -120,6 +138,13 @@ function Chat({ detail }: { detail: ConversationDetail | null }) {
   const messages = detail?.messages.slice(0, sending?.shown) ?? [];
   const citable = citableExcerpts(messages);
   const question = detail?.question ?? null;
+  // Its reply was stopped, failed or left behind; the chat says which, if it saw it end.
+  const unanswered =
+    !busy &&
+    question === null &&
+    !ending.failure &&
+    !ending.stopped &&
+    messages.at(-1)?.role === "user";
 
   return (
     <div data-fill-window className="flex h-full flex-col gap-6">
@@ -148,6 +173,9 @@ function Chat({ detail }: { detail: ConversationDetail | null }) {
           {messages.map((message, index) => (
             <ChatMessage key={index} message={message} citations={citable[index]} />
           ))}
+          {unanswered && (
+            <p className="text-muted-foreground text-sm">No reply was saved for this message.</p>
+          )}
           {question &&
             (busy ? (
               // Being answered: the question stays, without its options.

@@ -188,7 +188,21 @@ export const Stopped: Story = {
       await canvas.findByText("You stopped the reply, so it wasn't saved.", {}, REPLY_DONE),
     ).toBeVisible();
     await expect(canvas.getByText("What happens on a 7?")).toBeVisible();
+    await expect(canvas.queryByText("No reply was saved for this message.")).toBeNull();
     await expect(canvas.getByRole("button", { name: "Send" })).toBeEnabled();
+  },
+};
+
+/**
+ * Opened again after a message's reply was stopped, failed or left behind, so the chat didn't see
+ * it end: that no reply was saved.
+ */
+export const NoReplySaved: Story = {
+  beforeEach({ msw }) {
+    msw.use(chatHandlers.get.unanswered("What happens on a 7?"));
+  },
+  async play({ canvas }) {
+    await expect(await canvas.findByText("No reply was saved for this message.")).toBeVisible();
   },
 };
 

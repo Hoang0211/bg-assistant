@@ -4,6 +4,7 @@ import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConversationCreate, ConversationDetail, MessageSend } from "@/api/types";
 import { conversationQuery, conversationsQuery } from "@/features/chat/api/queries";
+import { AnnounceProvider } from "@/features/chat/hooks/use-announce";
 import { ChatView, NewChatView } from "@/features/chat/views/chat-view";
 import { createTestQueryClient } from "@/lib/query-client";
 import { chatHandlers } from "@/mocks/chat";
@@ -27,8 +28,17 @@ function hrefsOf(name: string) {
 
 function renderView(view: React.ReactNode) {
   const client = createTestQueryClient();
-  render(<QueryClientProvider client={client}>{view}</QueryClientProvider>);
+  render(
+    <QueryClientProvider client={client}>
+      <AnnounceProvider>{view}</AnnounceProvider>
+    </QueryClientProvider>,
+  );
   return client;
+}
+
+/** What screen readers were last told about the chat's replies. */
+function announced() {
+  return screen.getAllByRole("status").find((status) => status.matches(".sr-only"))?.textContent;
 }
 
 /** Cache the chat list, as the sidebar would, and say whether it's been marked out of date. */
@@ -101,6 +111,16 @@ describe("NewChatView", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(created).toEqual([{ message: "How do I set up?", game_id: 1, expansion_ids: [] }]);
     expect(sent).toEqual([{ text: "How do I set up?" }]);
+  });
+
+  it("tells screen readers its first reply is done before opening the chat's page", async () => {
+    server.use(chatHandlers.send.clarification);
+    renderView(<NewChatView />);
+
+    send("How do I set up?");
+
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/chat/100"));
+    expect(announced()).toBe(`The assistant asked: ${whichGame.question}`);
   });
 
   it("is headed New chat, for screen readers", () => {
@@ -336,6 +356,78 @@ describe("ChatView", () => {
     expect(screen.getByText(whichGame.question)).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Quick answers" })).not.toBeInTheDocument();
   });
+
+  it.each([
+    ["an answer", chatHandlers.send.rulesAnswer, "The assistant replied."],
+    ["a question", chatHandlers.send.clarification, `The assistant asked: ${whichGame.question}`],
+    ["nothing for a failure, whose alert says it", chatHandlers.send.error, ""],
+  ])("tells screen readers when a reply is done: %s", async (_, sendHandler, announcement) => {
+    server.use(sendHandler);
+    renderView(<ChatView conversationId={ROBBER} />);
+    await gameSelect();
+
+    send("And on a 2?");
+
+    // The rules answer streams a token at a time.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Send" })).toBeEnabled(), {
+      timeout: 5000,
+    });
+    expect(announced()).toBe(announcement);
+  });
+
+  it("clears what screen readers were told as the next message is sent, so it's read again", async () => {
+    server.use(chatHandlers.send.rulesAnswer);
+    renderView(<ChatView conversationId={ROBBER} />);
+    await gameSelect();
+    send("And on a 2?");
+    await waitFor(() => expect(announced()).toBe("The assistant replied."), { timeout: 5000 });
+
+    server.use(chatHandlers.send.loading);
+    send("And on a 3?");
+
+    await screen.findByRole("button", { name: "Stop" });
+    expect(announced()).toBe("");
+  });
+
+  it.each([
+    ["ends on a message with no reply", true, chatHandlers.get.unanswered("And on a 2?"), ROBBER],
+    ["waits on a question after the message", false, undefined, WAITING],
+    ["ends on a reply", false, undefined, ROBBER],
+  ])("when the chat %s, says no reply was saved: %s", async (_, shown, handler, id) => {
+    if (handler) {
+      server.use(handler);
+    }
+    renderView(<ChatView conversationId={id} />);
+
+    await gameSelect();
+
+    expect(screen.queryByText("No reply was saved for this message.") !== null).toBe(shown);
+  });
+
+  it.each([
+    ["stopped", chatHandlers.send.loading, "You stopped the reply, so it wasn't saved."],
+    ["failed", chatHandlers.send.error, "Something went wrong. Try again."],
+  ])(
+    "says only why, not also that no reply was saved, when it saw the reply end %s",
+    async (ended, sendHandler, note) => {
+      server.use(sendHandler);
+      renderView(<ChatView conversationId={ROBBER} />);
+      await gameSelect();
+
+      server.use(chatHandlers.get.unanswered("And on a 2?"));
+      send("And on a 2?");
+      if (ended === "stopped") {
+        fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
+      }
+
+      // Done once Send is back, the chat fetched again: a failed reply's error shows in the reply
+      // until then.
+      await waitFor(() => expect(screen.getByRole("button", { name: "Send" })).toBeEnabled());
+      expect(screen.getByText(note)).toBeInTheDocument();
+      expect(screen.getByText("And on a 2?")).toBeInTheDocument();
+      expect(screen.queryByText("No reply was saved for this message.")).not.toBeInTheDocument();
+    },
+  );
 
   it("says a chat that doesn't exist may have been deleted", async () => {
     server.use(chatHandlers.get.notFound);

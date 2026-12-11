@@ -113,6 +113,29 @@ export const chatHandlers = {
     notFound: http.get(one, ({ params }) => conversationNotFound(params.conversationId)),
     loading: http.get(one, staysLoading()),
     /**
+     * The fixture chat ending on one more message, `sent`, whose reply was never saved: stopped,
+     * failed or left behind before the chat was opened again.
+     */
+    unanswered: (sent: string) =>
+      http.get(one, ({ params }) => {
+        const detail = conversationDetails.find(
+          (conversation) => conversation.id === Number(params.conversationId),
+        );
+        if (!detail) {
+          return conversationNotFound(params.conversationId);
+        }
+        const message: HistoryMessage = {
+          role: "user",
+          text: sent,
+          citations: [],
+          web_sources: [],
+        };
+        return HttpResponse.json<ConversationDetail>({
+          ...detail,
+          messages: [...detail.messages, message],
+        });
+      }),
+    /**
      * Answers like a backend that saves what's sent: the fixture chat on the first load, then, from
      * the next load on, with the message `sent`, its reply's `saved` messages (see `savedReplies`)
      * and the `question` it stopped on. Made in each story, so each starts from the first load.
