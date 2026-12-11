@@ -88,6 +88,7 @@ export const chatHandlers = {
     ok: http.get(list, () => HttpResponse.json<ConversationRead[]>(conversations)),
     empty: http.get(list, () => HttpResponse.json<ConversationRead[]>([])),
     loading: http.get(list, staysLoading()),
+    unreachable: http.get(list, () => HttpResponse.error()),
   },
   create: {
     /** Saves nothing: answers with a new conversation titled with the first message. */
@@ -160,10 +161,14 @@ export const chatHandlers = {
       },
     ),
     notFound: http.patch(one, ({ params }) => conversationNotFound(params.conversationId)),
+    loading: http.patch(one, staysLoading()),
+    unreachable: http.patch(one, () => HttpResponse.error()),
   },
   delete: {
     ok: http.delete(one, noContent),
     notFound: http.delete(one, ({ params }) => conversationNotFound(params.conversationId)),
+    loading: http.delete(one, staysLoading()),
+    unreachable: http.delete(one, () => HttpResponse.error()),
   },
   /** One variant per kind of reply; see `replies` in the fixtures. */
   send: {

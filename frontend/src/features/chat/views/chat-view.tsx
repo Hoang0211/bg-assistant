@@ -55,9 +55,14 @@ function Chat({ detail }: { detail: ConversationDetail | null }) {
     setFailure(null);
     setStopped(false);
     // A new chat is started with its first message, which titles it; a failure throws to the form.
-    const conversationId =
-      detail?.id ??
-      (await unwrap(api.POST("/api/chat", { body: { message: text, ...newScope } }))).id;
+    let conversationId = detail?.id;
+    if (conversationId === undefined) {
+      conversationId = (
+        await unwrap(api.POST("/api/chat", { body: { message: text, ...newScope } }))
+      ).id;
+      // Listed at once, while its first reply is written.
+      void queryClient.invalidateQueries({ queryKey: conversationsQuery().queryKey });
+    }
     setSending({ text, shown: detail?.messages.length ?? 0 });
     const ended = await stream(conversationId, text);
     if (ended === null) {

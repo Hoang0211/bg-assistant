@@ -3,11 +3,11 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConversationCreate, ConversationDetail, MessageSend } from "@/api/types";
-import { conversationQuery } from "@/features/chat/api/queries";
+import { conversationQuery, conversationsQuery } from "@/features/chat/api/queries";
 import { ChatView, NewChatView } from "@/features/chat/views/chat-view";
 import { createTestQueryClient } from "@/lib/query-client";
 import { chatHandlers } from "@/mocks/chat";
-import { conversationDetails, whichGame } from "@/mocks/fixtures";
+import { conversationDetails, conversations, whichGame } from "@/mocks/fixtures";
 import { url } from "@/mocks/responses";
 import { server } from "@/mocks/server";
 
@@ -26,7 +26,15 @@ function hrefsOf(name: string) {
 }
 
 function renderView(view: React.ReactNode) {
-  render(<QueryClientProvider client={createTestQueryClient()}>{view}</QueryClientProvider>);
+  const client = createTestQueryClient();
+  render(<QueryClientProvider client={client}>{view}</QueryClientProvider>);
+  return client;
+}
+
+/** Cache the chat list, as the sidebar would, and say whether it's been marked out of date. */
+function watchList(client: ReturnType<typeof createTestQueryClient>) {
+  client.setQueryData(conversationsQuery().queryKey, conversations);
+  return () => client.getQueryState(conversationsQuery().queryKey)?.isInvalidated;
 }
 
 /** The body of each request to `path` with this method, as the backend gets them. */
@@ -93,6 +101,17 @@ describe("NewChatView", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(created).toEqual([{ message: "How do I set up?", game_id: 1, expansion_ids: [] }]);
     expect(sent).toEqual([{ text: "How do I set up?" }]);
+  });
+
+  it("has the chat list fetched again as soon as the chat is started, while its reply is written", async () => {
+    server.use(chatHandlers.send.loading);
+    const client = renderView(<NewChatView />);
+    const listOutOfDate = watchList(client);
+
+    send("How do I set up?");
+
+    await waitFor(() => expect(listOutOfDate()).toBe(true));
+    expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
   });
 
   it("puts the message back with the reason when the chat can't be started", async () => {
@@ -182,6 +201,19 @@ describe("ChatView", () => {
     await waitFor(() => expect(screen.queryByText("And on a 2?")).not.toBeInTheDocument());
     expect(loads.count).toBe(2);
     expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+  });
+
+  it("has the chat list fetched again once a reply ends, since the chat moves to the top", async () => {
+    server.use(chatHandlers.send.loading);
+    const client = renderView(<ChatView conversationId={ROBBER} />);
+    const listOutOfDate = watchList(client);
+    await gameSelect();
+
+    send("And on a 2?");
+    fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
+    expect(listOutOfDate()).toBe(false);
+
+    await waitFor(() => expect(listOutOfDate()).toBe(true));
   });
 
   it("stops the reply with Stop, then shows the chat saved and that the reply wasn't", async () => {
