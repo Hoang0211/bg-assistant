@@ -69,6 +69,24 @@ describe("MessageForm", () => {
     expect(box()).toHaveValue("Hi");
   });
 
+  it("sends nothing more while the last message is still being sent, with Send off", async () => {
+    const onSend = renderForm(
+      false,
+      vi.fn(() => new Promise<void>(() => undefined)),
+    );
+    type("Hi");
+    fireEvent.keyDown(box(), { key: "Enter" });
+    await waitFor(() => expect(onSend).toHaveBeenCalledOnce());
+
+    type("Another");
+    fireEvent.keyDown(box(), { key: "Enter" });
+    await act(() => new Promise((resolve) => setTimeout(resolve)));
+
+    expect(onSend).toHaveBeenCalledOnce();
+    expect(box()).toHaveValue("Another");
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  });
+
   it("offers Stop in Send's place while replying", () => {
     const onStop = vi.fn();
     renderForm(true, undefined, onStop);
