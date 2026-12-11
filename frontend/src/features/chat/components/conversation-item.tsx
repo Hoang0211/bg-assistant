@@ -2,7 +2,7 @@
 
 import { Pencil } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ConversationRead } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { DeleteConversationDialog } from "@/features/chat/components/delete-conversation-dialog";
@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 /**
  * One chat in the chat list: its title, linking to it and marked when it's the chat open, with
  * Rename, which edits the title in its place, and Delete. `onOpen` runs when its link is followed.
+ * Once the rename closes, saved or cancelled, focus goes back to Rename, not to the page's start.
  */
 export function ConversationItem({
   conversation,
@@ -23,6 +24,14 @@ export function ConversationItem({
   onOpen: () => void;
 }) {
   const [renaming, setRenaming] = useState(false);
+  const renameButton = useRef<HTMLButtonElement>(null);
+  const wasRenaming = useRef(false);
+  useEffect(() => {
+    if (wasRenaming.current && !renaming) {
+      renameButton.current?.focus();
+    }
+    wasRenaming.current = renaming;
+  }, [renaming]);
 
   if (renaming) {
     return (
@@ -49,6 +58,7 @@ export function ConversationItem({
         {conversation.title}
       </Link>
       <Button
+        ref={renameButton}
         variant="ghost"
         size="icon-sm"
         aria-label={`Rename ${conversation.title}`}
