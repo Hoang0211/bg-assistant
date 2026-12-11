@@ -194,6 +194,10 @@ async def create_conversation(
 
     Only the `max_conversations` used most recently are kept: the others' rows are deleted and
     committed with the new one, then their saved state.
+
+    The game is saved apart from the row, in the checkpointer, after the row is committed (see
+    `_delete_orphan_threads`). If that fails, the row is deleted again before the error goes on, so
+    a failed request lists no chat without its game, and trying again makes one chat.
     """
     await _check_scope(session, game_id, expansion_ids)
     title = conversation_title(first_message, settings.conversation_title_length)
@@ -209,7 +213,12 @@ async def create_conversation(
     await session.commit()
     await _delete_orphan_threads(session, _checkpointer(graph))
     if game_id is not None:
-        await _write_scope(graph, conversation.id, game_id, expansion_ids)
+        try:
+            await _write_scope(graph, conversation.id, game_id, expansion_ids)
+        except Exception:
+            await session.execute(delete(Conversation).where(Conversation.id == conversation.id))
+            await session.commit()
+            raise
     return conversation
 
 

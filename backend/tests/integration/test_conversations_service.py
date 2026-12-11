@@ -317,6 +317,23 @@ async def test_create_conversation_keeps_every_saved_state_when_its_commit_fails
         assert all([await _saved(graph, thread_config(c.id)) for c in used])
 
 
+async def test_create_conversation_deletes_it_again_when_saving_its_game_fails(
+    db_session: AsyncSession, database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    catan = await add_game(db_session, "Catan")
+
+    async def fail(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("the database went away")
+
+    async with postgres_graph(database_url) as graph:
+        monkeypatch.setattr(graph, "aupdate_state", fail)
+
+        with pytest.raises(RuntimeError):
+            await create_conversation(db_session, graph, SETTINGS, "Hi!", catan.id)
+
+    assert list(await db_session.scalars(select(Conversation))) == []
+
+
 async def test_create_conversation_still_creates_it_when_deleting_saved_state_fails(
     db_session: AsyncSession,
     database_url: str,
