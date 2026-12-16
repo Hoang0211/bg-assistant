@@ -16,7 +16,9 @@ from app.db.limits import fits_integer
 from app.db.models import Chunk, Game, Rulebook, RulebookStatus
 from app.ingestion.embedder import Embedder
 from app.llm.base import Tool
-from app.retrieval.hybrid import SearchResult, format_excerpt, hybrid_search
+from app.retrieval.hybrid import SearchResult, format_excerpt
+from app.retrieval.reranker import Reranker
+from app.retrieval.search import search
 
 
 class FindGamesArgs(BaseModel):
@@ -211,6 +213,7 @@ async def _scope_problem(
 async def search_rules(
     session: AsyncSession,
     embedder: Embedder,
+    reranker: Reranker | None,
     settings: Settings,
     game_id: int,
     expansion_ids: list[int],
@@ -219,7 +222,8 @@ async def search_rules(
     """The best excerpts from the rulebooks of a base game and the chosen expansions only."""
     if problem := await _scope_problem(session, game_id, expansion_ids):
         return RulesSearch(problem, [])
-    results = await hybrid_search(session, embedder, settings, query, [game_id, *expansion_ids])
+    game_ids = [game_id, *expansion_ids]
+    results = await search(session, embedder, reranker, settings, query, game_ids)
     if not results:
         return RulesSearch("None of these games has a searchable rulebook.", [])
     return RulesSearch("\n\n".join(format_excerpt(result) for result in results), results)

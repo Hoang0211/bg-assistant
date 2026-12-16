@@ -11,6 +11,7 @@ from app.config import Settings
 from app.ingestion.embedder import Embedder
 from app.llm.base import LLMProvider
 from app.retrieval.recommend import RelaxedFilter
+from app.retrieval.reranker import Reranker
 
 Route = Literal["recommendation", "rules_question", "other"]
 
@@ -98,3 +99,4 @@ class ChatContext:
     llm: LLMProvider
     sessionmaker: async_sessionmaker[AsyncSession]
     embedder: Embedder  # embeds the rules agent's search queries
+    reranker: Reranker | None  # reorders their results; None when reranking is off

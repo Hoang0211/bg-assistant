@@ -113,7 +113,7 @@ gen-types:
     uv run python -m app.export_openapi ../frontend/openapi.json
     npm --prefix ../frontend run gen:api
 
-# Download the embedding model (about 0.5 GB, once per machine; the tests need it).
+# Download the embedding model and the reranker (about 0.6 GB, once per machine; the tests need them).
 [working-directory: 'backend']
 download-models:
     uv run python -m app.ingestion.download_models

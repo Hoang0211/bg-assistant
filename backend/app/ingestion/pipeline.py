@@ -28,6 +28,7 @@ def _chunk_and_embed(
         target_tokens=settings.chunk_target_tokens,
         max_tokens=settings.chunk_max_tokens,
         overlap_tokens=settings.chunk_overlap_tokens,
+        table_intro_tokens=settings.chunk_table_intro_tokens,
     )
     chunks = chunk_elements(elements, embedder.count_tokens, limits)
     vectors = embedder.embed_documents([chunk.content for chunk in chunks])

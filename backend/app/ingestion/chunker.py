@@ -26,6 +26,7 @@ class ChunkLimits:
     target_tokens: int
     max_tokens: int
     overlap_tokens: int
+    table_intro_tokens: int
 
 
 # A section's path and its elements. Its own heading, if it has one, comes first.
@@ -154,23 +155,38 @@ def _drop_credits(elements: list[Element]) -> list[Element]:
 
 
 def _pull_out_tables(
-    elements: list[Element],
+    elements: list[Element], count_tokens: Callable[[str], int], intro_tokens: int
 ) -> tuple[list[Element], list[tuple[str, str, Element]]]:
     text: list[Element] = []
-    tables: list[tuple[str, str, Element]] = []  # each table's heading, caption and table
+    # Each table's heading, the text above it (its caption or introduction) and the table.
+    tables: list[tuple[str, str, Element]] = []
     heading = ""
+    previous: Element | None = None
     for element in elements:
         if element.kind == ElementKind.HEADING:
             heading = element.text
         if element.kind != ElementKind.TABLE:
             text.append(element)
+            previous = element
             continue
 
-        # A caption right above a table names it, so it moves into the table's chunk.
-        caption = ""
+        # A caption right above a table names it, so it moves into the table's chunk. Without
+        # one, the paragraph right above often introduces the table ("A summary is shown in the
+        # following table"), so it's copied into the table's chunk and also stays in its section.
+        # A long one is section text rather than an introduction, and copied into each piece of a
+        # long table it would leave no room for the rows, so it isn't copied.
+        above = ""
         if text and text[-1].kind == ElementKind.CAPTION and text[-1].page == element.page:
-            caption = text.pop().text
-        tables.append((heading, caption, element))
+            above = text.pop().text
+        elif (
+            previous is not None
+            and previous.kind == ElementKind.PARAGRAPH
+            and _last_page(previous) == element.page
+            and count_tokens(previous.text) <= intro_tokens
+        ):
+            above = previous.text
+        tables.append((heading, above, element))
+        previous = element
     return text, tables
 
 
@@ -279,7 +295,9 @@ def chunk_elements(
     elements: list[Element], count_tokens: Callable[[str], int], limits: ChunkLimits
 ) -> list[TextChunk]:
     """Split parsed elements at headings, then merge small sections and split long ones."""
-    text, tables = _pull_out_tables(_drop_credits(join_page_breaks(elements)))
+    text, tables = _pull_out_tables(
+        _drop_credits(join_page_breaks(elements)), count_tokens, limits.table_intro_tokens
+    )
     text, entries = _pull_out_glossary(text)
     merged = _merge_small_sections(_split_at_headings(text), count_tokens, limits.min_tokens)
     sections = [
@@ -289,8 +307,8 @@ def chunk_elements(
     ]
     chunks = [_to_chunk(heading, section, ChunkType.SECTION) for heading, section in sections]
 
-    for heading, caption, table in tables:
-        prefix = "\n\n".join(part for part in (heading, caption) if part)
+    for heading, above, table in tables:
+        prefix = "\n\n".join(part for part in (heading, above) if part)
         for content in _split_long_table(prefix, table.text, count_tokens, limits):
             chunks.append(
                 TextChunk(

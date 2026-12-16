@@ -1,8 +1,8 @@
 # The end-to-end tests' stack, over docker-compose.yml (`just e2e`): a project of its own, so the
 # dev database and uploads are never touched; a database and uploads kept in memory, gone with the
 # containers; the fake LLM, so ingestion and the chat need no API key (backend/app/llm/scripted.py
-# scripts its chat); and the embedding model from the host's Hugging Face cache
-# (`just download-models`), so it isn't downloaded on each run.
+# scripts its chat); and the embedding model and the reranker from the host's Hugging Face cache
+# (`just download-models`), so they aren't downloaded on each run.
 name: bg-assistant-e2e
 
 services:
@@ -15,7 +15,7 @@ services:
     env_file: !reset []
     environment:
       LLM_PROVIDER: fake
-      # The model must already be in the cache: a missing one fails at once rather than being
+      # The models must already be in the cache: a missing one fails at once rather than being
       # downloaded, and the tests never ask Hugging Face for anything.
       HF_HUB_OFFLINE: "1"
     volumes: !override

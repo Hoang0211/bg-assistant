@@ -10,9 +10,13 @@ def count_words(text: str) -> int:
 
 
 def limits(
-    min_tokens: int = 0, target_tokens: int = 1000, max_tokens: int = 1000, overlap_tokens: int = 0
+    min_tokens: int = 0,
+    target_tokens: int = 1000,
+    max_tokens: int = 1000,
+    overlap_tokens: int = 0,
+    table_intro_tokens: int = 1000,
 ) -> ChunkLimits:
-    return ChunkLimits(min_tokens, target_tokens, max_tokens, overlap_tokens)
+    return ChunkLimits(min_tokens, target_tokens, max_tokens, overlap_tokens, table_intro_tokens)
 
 
 TABLE = "| Building | Cost |\n|---|---|\n| Road | Brick |"
@@ -713,8 +717,8 @@ def test_chunk_elements_does_not_join_text_that_starts_with_a_capital() -> None:
 def test_chunk_elements_puts_a_table_in_its_own_chunk() -> None:
     elements = [
         Element(ElementKind.HEADING, "Costs", 3),
-        Element(ElementKind.PARAGRAPH, "Pay first.", 3),
         Element(ElementKind.TABLE, TABLE, 3),
+        Element(ElementKind.PARAGRAPH, "Then build.", 3),
     ]
 
     assert chunk_elements(elements, count_words, limits()) == [
@@ -723,7 +727,7 @@ def test_chunk_elements_puts_a_table_in_its_own_chunk() -> None:
             chunk_type=ChunkType.SECTION,
             page_start=3,
             page_end=3,
-            content="Costs\n\nPay first.",
+            content="Costs\n\nThen build.",
         ),
         TextChunk(
             section_path="Costs",
@@ -768,7 +772,7 @@ def test_chunk_elements_keeps_a_table_with_no_heading() -> None:
     ]
 
 
-def test_chunk_elements_keeps_the_text_around_a_table_in_one_chunk() -> None:
+def test_chunk_elements_copies_the_paragraph_right_above_a_table_into_its_chunk() -> None:
     elements = [
         Element(ElementKind.HEADING, "Costs", 3),
         Element(ElementKind.PARAGRAPH, "Pay first.", 3),
@@ -789,8 +793,113 @@ def test_chunk_elements_keeps_the_text_around_a_table_in_one_chunk() -> None:
             chunk_type=ChunkType.TABLE,
             page_start=3,
             page_end=3,
+            content=f"Costs\n\nPay first.\n\n{TABLE}",
+        ),
+    ]
+
+
+def test_chunk_elements_copies_a_paragraph_that_ends_on_the_tables_page() -> None:
+    elements = [
+        Element(ElementKind.HEADING, "Costs", 2),
+        Element(ElementKind.PARAGRAPH, "Pay with", 2),
+        Element(ElementKind.PARAGRAPH, "two bricks.", 3),
+        Element(ElementKind.TABLE, TABLE, 3),
+    ]
+
+    assert chunk_elements(elements, count_words, limits())[1] == TextChunk(
+        section_path="Costs",
+        chunk_type=ChunkType.TABLE,
+        page_start=3,
+        page_end=3,
+        content=f"Costs\n\nPay with two bricks.\n\n{TABLE}",
+    )
+
+
+def test_chunk_elements_copies_a_paragraph_at_the_table_intro_limit() -> None:
+    elements = [
+        Element(ElementKind.HEADING, "Costs", 3),
+        Element(ElementKind.PARAGRAPH, "Pay first.", 3),
+        Element(ElementKind.TABLE, TABLE, 3),
+    ]
+
+    assert chunk_elements(elements, count_words, limits(table_intro_tokens=2))[1] == TextChunk(
+        section_path="Costs",
+        chunk_type=ChunkType.TABLE,
+        page_start=3,
+        page_end=3,
+        content=f"Costs\n\nPay first.\n\n{TABLE}",
+    )
+
+
+def test_chunk_elements_does_not_copy_a_paragraph_over_the_table_intro_limit() -> None:
+    elements = [
+        Element(ElementKind.HEADING, "Costs", 3),
+        Element(ElementKind.PARAGRAPH, "Pay with two bricks.", 3),
+        Element(ElementKind.TABLE, TABLE, 3),
+    ]
+
+    assert chunk_elements(elements, count_words, limits(table_intro_tokens=3)) == [
+        TextChunk(
+            section_path="Costs",
+            chunk_type=ChunkType.SECTION,
+            page_start=3,
+            page_end=3,
+            content="Costs\n\nPay with two bricks.",
+        ),
+        TextChunk(
+            section_path="Costs",
+            chunk_type=ChunkType.TABLE,
+            page_start=3,
+            page_end=3,
             content=f"Costs\n\n{TABLE}",
         ),
+    ]
+
+
+def test_chunk_elements_does_not_copy_a_paragraph_on_an_earlier_page() -> None:
+    elements = [
+        Element(ElementKind.HEADING, "Costs", 2),
+        Element(ElementKind.PARAGRAPH, "Pay first.", 2),
+        Element(ElementKind.TABLE, TABLE, 3),
+    ]
+
+    assert chunk_elements(elements, count_words, limits())[1] == TextChunk(
+        section_path="Costs",
+        chunk_type=ChunkType.TABLE,
+        page_start=3,
+        page_end=3,
+        content=f"Costs\n\n{TABLE}",
+    )
+
+
+def test_chunk_elements_does_not_copy_a_list_item_above_a_table() -> None:
+    elements = [
+        Element(ElementKind.HEADING, "Costs", 3),
+        Element(ElementKind.LIST_ITEM, "Pay first.", 3),
+        Element(ElementKind.TABLE, TABLE, 3),
+    ]
+
+    assert chunk_elements(elements, count_words, limits())[1] == TextChunk(
+        section_path="Costs",
+        chunk_type=ChunkType.TABLE,
+        page_start=3,
+        page_end=3,
+        content=f"Costs\n\n{TABLE}",
+    )
+
+
+def test_chunk_elements_copies_a_paragraph_only_into_the_table_right_below_it() -> None:
+    elements = [
+        Element(ElementKind.HEADING, "Costs", 3),
+        Element(ElementKind.PARAGRAPH, "Pay first.", 3),
+        Element(ElementKind.TABLE, TABLE, 3),
+        Element(ElementKind.TABLE, f"{HEADER}\n| City | Ore |", 3),
+    ]
+
+    assert [chunk.content for chunk in chunk_elements(elements, count_words, limits())] == [
+        "Costs\n\nPay first.",
+        f"Costs\n\nPay first.\n\n{TABLE}",
+        f"Costs\n\n{HEADER}\n| City | Ore |",
     ]
 
 
@@ -840,7 +949,7 @@ def test_chunk_elements_does_not_join_text_on_either_side_of_a_table() -> None:
             chunk_type=ChunkType.TABLE,
             page_start=4,
             page_end=4,
-            content=TABLE,
+            content=f"Pay with\n\n{TABLE}",
         ),
     ]
 
@@ -939,6 +1048,24 @@ def test_chunk_elements_puts_a_caption_right_above_a_table_in_its_chunk() -> Non
     ]
 
 
+def test_chunk_elements_puts_a_caption_over_the_table_intro_limit_in_its_chunk() -> None:
+    elements = [
+        Element(ElementKind.HEADING, "Costs", 3),
+        Element(ElementKind.CAPTION, "Building costs for each player", 3),
+        Element(ElementKind.TABLE, TABLE, 3),
+    ]
+
+    assert chunk_elements(elements, count_words, limits(table_intro_tokens=1)) == [
+        TextChunk(
+            section_path="Costs",
+            chunk_type=ChunkType.TABLE,
+            page_start=3,
+            page_end=3,
+            content=f"Costs\n\nBuilding costs for each player\n\n{TABLE}",
+        ),
+    ]
+
+
 def test_chunk_elements_puts_a_caption_in_a_table_chunk_with_no_heading() -> None:
     elements = [
         Element(ElementKind.CAPTION, "Building costs", 3),
@@ -1031,7 +1158,7 @@ def test_chunk_elements_keeps_a_caption_with_text_below_it_in_its_section() -> N
             chunk_type=ChunkType.TABLE,
             page_start=3,
             page_end=3,
-            content=f"Costs\n\n{TABLE}",
+            content=f"Costs\n\nPay first.\n\n{TABLE}",
         ),
     ]
 

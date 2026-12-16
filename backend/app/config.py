@@ -52,6 +52,10 @@ class Settings(BaseSettings):
     # A chunk's last element is repeated in the next chunk if it's at most this long.
     chunk_overlap_tokens: int = 50
 
+    # A table with no caption gets a copy of the paragraph right above it, which often introduces
+    # it, if that paragraph is at most this long. Power Grid's is about 20.
+    chunk_table_intro_tokens: int = 60
+
     # Embedding model from Hugging Face. Changing it means reindexing, and a migration if its
     # vector size differs.
     embedding_model: str = "BAAI/bge-base-en-v1.5"
@@ -63,7 +67,13 @@ class Settings(BaseSettings):
     rrf_k: int = 60
 
     # Chunks a search returns: the ones sent to the LLM, and the ones the eval scores.
-    search_results: int = 5
+    search_results: int = 8
+
+    # Cross-encoder from Hugging Face that reorders hybrid search's top `rerank_candidates`
+    # before the top `search_results` are kept. `rerank` switches it off (RERANK=false).
+    rerank: bool = True
+    reranker_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    rerank_candidates: int = 20
 
     # Games a recommendation request returns, for the LLM to explain.
     recommendation_results: int = 5

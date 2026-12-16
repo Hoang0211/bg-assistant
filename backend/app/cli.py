@@ -55,6 +55,7 @@ from app.ingestion.parsers import LlmParser, RulebookParser
 from app.ingestion.pipeline import ingest_rulebook
 from app.llm.base import create_llm_provider
 from app.log_setup import configure_logging
+from app.retrieval.reranker import create_reranker
 from app.services.conversations import ConversationNotFoundError
 from app.tracing import configure_tracing
 
@@ -200,11 +201,12 @@ async def _eval(settings: Settings) -> int:
     """Score each golden question's search results and write the report."""
     questions = read_questions(settings.eval_dir / "golden_questions.json")
     embedder = BgeEmbedder(settings.embedding_model)
+    reranker = create_reranker(settings)
     engine = create_db_engine(settings)
     try:
         async with create_sessionmaker(engine)() as session:
             results = [
-                await evaluate_question(session, embedder, settings, question)
+                await evaluate_question(session, embedder, reranker, settings, question)
                 for question in questions
             ]
             chunk_count = await session.scalar(select(func.count()).select_from(Chunk))
@@ -251,13 +253,14 @@ async def _eval_answers(settings: Settings) -> int:
     """Answer and grade each golden question; write the report and, git-ignored, the answers."""
     questions = read_questions(settings.eval_dir / "golden_questions.json")
     embedder = BgeEmbedder(settings.embedding_model)
+    reranker = create_reranker(settings)
     llm = create_llm_provider(settings)
     results: list[AnswerResult] = []
     engine = create_db_engine(settings)
     try:
         async with create_sessionmaker(engine)() as session:
             for question in questions:
-                result = await check_answer(session, embedder, llm, settings, question)
+                result = await check_answer(session, embedder, reranker, llm, settings, question)
                 print(f"{question.id}: {result.verdict}")
                 results.append(result)
     finally:
@@ -282,9 +285,9 @@ async def _eval_routing(settings: Settings) -> int:
     llm = create_llm_provider(settings)
     meter = UsageMeter(llm)
     engine = create_db_engine(settings)
-    # The database gives each message's game its id; the embedder is never used.
+    # The database gives each message's game its id; the embedder and reranker are never used.
     embedder = LazyEmbedder(partial(BgeEmbedder, settings.embedding_model))
-    context = ChatContext(settings, meter, create_sessionmaker(engine), embedder)
+    context = ChatContext(settings, meter, create_sessionmaker(engine), embedder, None)
     try:
         results = [await route(context, message) for message in messages]
     finally:
@@ -310,7 +313,8 @@ async def _eval_chat(settings: Settings) -> int:
     llm = create_llm_provider(settings)
     engine = create_db_engine(settings)
     sessionmaker = create_sessionmaker(engine)
-    context = ChatContext(settings, llm, sessionmaker, BgeEmbedder(settings.embedding_model))
+    embedder = BgeEmbedder(settings.embedding_model)
+    context = ChatContext(settings, llm, sessionmaker, embedder, create_reranker(settings))
     graph = build_graph(InMemorySaver())
     results: list[ChatResult] = []
     try:
@@ -341,9 +345,9 @@ async def _chat(
     engine = create_db_engine(settings)
     llm = create_llm_provider(settings)
     sessionmaker = create_sessionmaker(engine)
-    # Loaded on the first search, so a chat that never searches doesn't wait for the model.
+    # Loaded on the first search, so a chat that never searches doesn't wait for the models.
     embedder = LazyEmbedder(partial(BgeEmbedder, settings.embedding_model))
-    context = ChatContext(settings, llm, sessionmaker, embedder)
+    context = ChatContext(settings, llm, sessionmaker, embedder, create_reranker(settings))
     try:
         async with create_checkpoint_pool(settings) as pool, sessionmaker() as session:
             graph = build_graph(AsyncPostgresSaver(pool))

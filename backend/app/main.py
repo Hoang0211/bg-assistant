@@ -19,6 +19,7 @@ from app.ingestion.embedder import BgeEmbedder, LazyEmbedder
 from app.ingestion.jobs import IngestionWorker
 from app.ingestion.parsers import LlmParser
 from app.log_setup import configure_logging
+from app.retrieval.reranker import create_reranker
 from app.tracing import configure_tracing
 
 logger = logging.getLogger(__name__)
@@ -43,6 +44,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
     # One embedder for ingestion and the chat's searches, loaded on its first use.
     app.state.embedder = LazyEmbedder(partial(BgeEmbedder, settings.embedding_model))
+    # The chat's reranker, also loaded on its first use.
+    app.state.reranker = create_reranker(settings)
     # Made by the first chat request, with its LLM provider.
     app.state.chat_context = None
     parser = LlmParser(settings)

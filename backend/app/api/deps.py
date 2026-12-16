@@ -60,7 +60,9 @@ def get_chat_context(request: Request) -> ChatContext:
     if state.chat_context is None:
         settings = get_settings()
         llm = create_llm_provider(settings)
-        state.chat_context = ChatContext(settings, llm, state.sessionmaker, state.embedder)
+        state.chat_context = ChatContext(
+            settings, llm, state.sessionmaker, state.embedder, state.reranker
+        )
     context: ChatContext = state.chat_context
     return context
 

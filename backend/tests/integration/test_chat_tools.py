@@ -6,7 +6,7 @@ from app.config import Settings, get_settings
 from app.db.models import Game, RulebookStatus
 from app.ingestion.embedder import FakeEmbedder
 from app.retrieval.hybrid import format_excerpt
-from tests.helpers import add_game, add_rulebook
+from tests.helpers import RecordingReranker, add_game, add_rulebook
 
 EMBEDDER = FakeEmbedder()
 
@@ -152,11 +152,23 @@ async def test_search_rules_searches_the_base_game_and_the_chosen_expansions_onl
     await add_rulebook(db_session, cities, chunks=["Build knights."])
 
     search = await search_rules(
-        db_session, EMBEDDER, _settings(), catan.id, [seafarers.id], "build"
+        db_session, EMBEDDER, None, _settings(), catan.id, [seafarers.id], "build"
     )
 
     assert {result.game_name for result in search.results} == {"Catan", "Seafarers"}
     assert search.text == "\n\n".join(format_excerpt(result) for result in search.results)
+
+
+async def test_search_rules_orders_the_excerpts_with_the_given_reranker(
+    db_session: AsyncSession,
+) -> None:
+    catan = await add_game(db_session, "Catan")
+    await add_rulebook(db_session, catan, chunks=["Roll the dice.", "Build roads."])
+    reranker = RecordingReranker({"Build roads.": 1.0})
+
+    search = await search_rules(db_session, EMBEDDER, reranker, _settings(), catan.id, [], "dice")
+
+    assert [result.content for result in search.results] == ["Build roads.", "Roll the dice."]
 
 
 # Past Postgres's `integer` too: the LLM writes the id, which can be any number.
@@ -164,7 +176,7 @@ async def test_search_rules_searches_the_base_game_and_the_chosen_expansions_onl
 async def test_search_rules_tells_the_agent_when_the_game_is_not_in_the_library(
     db_session: AsyncSession, game_id: int
 ) -> None:
-    search = await search_rules(db_session, EMBEDDER, _settings(), game_id, [], "build")
+    search = await search_rules(db_session, EMBEDDER, None, _settings(), game_id, [], "build")
 
     assert search == RulesSearch(
         f"There's no game {game_id} in the library. Call find_games for the ids.", []
@@ -177,7 +189,7 @@ async def test_search_rules_tells_the_agent_when_the_game_is_an_expansion(
     catan = await add_game(db_session, "Catan")
     seafarers = await add_game(db_session, "Seafarers", base=catan)
 
-    search = await search_rules(db_session, EMBEDDER, _settings(), seafarers.id, [], "ships")
+    search = await search_rules(db_session, EMBEDDER, None, _settings(), seafarers.id, [], "ships")
 
     assert search == RulesSearch(
         f"Seafarers is an expansion of game {catan.id}: pass that as game_id, and "
@@ -198,6 +210,7 @@ async def test_search_rules_tells_the_agent_when_an_expansion_is_another_games(
     search = await search_rules(
         db_session,
         EMBEDDER,
+        None,
         _settings(),
         catan.id,
         [seafarers.id, cities.id, 999, 3_000_000_000],
@@ -217,6 +230,6 @@ async def test_search_rules_tells_the_agent_when_no_rulebook_is_searchable(
     catan = await add_game(db_session, "Catan")
     await add_rulebook(db_session, catan, RulebookStatus.PROCESSING)
 
-    search = await search_rules(db_session, EMBEDDER, _settings(), catan.id, [], "build")
+    search = await search_rules(db_session, EMBEDDER, None, _settings(), catan.id, [], "build")
 
     assert search == RulesSearch("None of these games has a searchable rulebook.", [])

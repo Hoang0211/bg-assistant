@@ -177,7 +177,9 @@ def test_markdown_to_elements_gives_the_chunker_one_chunk_per_page_of_a_section(
         "<!-- page 3 -->\n\n## Setup\n\n### Market\n\nPlace the board.\n\n"
         "<!-- page 4 -->\n\nShuffle the cards.\n"
     )
-    limits = ChunkLimits(min_tokens=0, target_tokens=1000, max_tokens=1000, overlap_tokens=0)
+    limits = ChunkLimits(
+        min_tokens=0, target_tokens=1000, max_tokens=1000, overlap_tokens=0, table_intro_tokens=1000
+    )
 
     chunks = chunk_elements(markdown_to_elements(markdown), lambda text: len(text.split()), limits)
 
@@ -204,7 +206,9 @@ def test_markdown_to_elements_gives_the_chunker_a_tables_caption() -> None:
         "## Setup\n\nPlace the board.\n\n**Odds for Dice Rolls**\n\n"
         "| Roll | Odds |\n|---|---|\n| 6 & 8 | 14% |\n"
     )
-    limits = ChunkLimits(min_tokens=0, target_tokens=1000, max_tokens=1000, overlap_tokens=0)
+    limits = ChunkLimits(
+        min_tokens=0, target_tokens=1000, max_tokens=1000, overlap_tokens=0, table_intro_tokens=1000
+    )
 
     chunks = chunk_elements(markdown_to_elements(markdown), lambda text: len(text.split()), limits)
 
