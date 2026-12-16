@@ -26,6 +26,7 @@ class ChunkLimits:
     target_tokens: int
     max_tokens: int
     overlap_tokens: int
+    table_intro_tokens: int
 
 
 # A section's path and its elements. Its own heading, if it has one, comes first.
@@ -154,7 +155,7 @@ def _drop_credits(elements: list[Element]) -> list[Element]:
 
 
 def _pull_out_tables(
-    elements: list[Element],
+    elements: list[Element], count_tokens: Callable[[str], int], intro_tokens: int
 ) -> tuple[list[Element], list[tuple[str, str, Element]]]:
     text: list[Element] = []
     # Each table's heading, the text above it (its caption or introduction) and the table.
@@ -172,6 +173,8 @@ def _pull_out_tables(
         # A caption right above a table names it, so it moves into the table's chunk. Without
         # one, the paragraph right above often introduces the table ("A summary is shown in the
         # following table"), so it's copied into the table's chunk and also stays in its section.
+        # A long one is section text rather than an introduction, and copied into each piece of a
+        # long table it would leave no room for the rows, so it isn't copied.
         above = ""
         if text and text[-1].kind == ElementKind.CAPTION and text[-1].page == element.page:
             above = text.pop().text
@@ -179,6 +182,7 @@ def _pull_out_tables(
             previous is not None
             and previous.kind == ElementKind.PARAGRAPH
             and _last_page(previous) == element.page
+            and count_tokens(previous.text) <= intro_tokens
         ):
             above = previous.text
         tables.append((heading, above, element))
@@ -291,7 +295,9 @@ def chunk_elements(
     elements: list[Element], count_tokens: Callable[[str], int], limits: ChunkLimits
 ) -> list[TextChunk]:
     """Split parsed elements at headings, then merge small sections and split long ones."""
-    text, tables = _pull_out_tables(_drop_credits(join_page_breaks(elements)))
+    text, tables = _pull_out_tables(
+        _drop_credits(join_page_breaks(elements)), count_tokens, limits.table_intro_tokens
+    )
     text, entries = _pull_out_glossary(text)
     merged = _merge_small_sections(_split_at_headings(text), count_tokens, limits.min_tokens)
     sections = [

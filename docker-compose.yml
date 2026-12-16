@@ -39,7 +39,8 @@ services:
       - "8000:8000"
     volumes:
       - ./backend/data:/app/data
-      # Models download here on the first ingestion; the volume keeps them across `just down`.
+      # Models download here on first use (the embedder on the first ingestion or search, the
+      # reranker on the first search); the volume keeps them across `just down`.
       - models:/root/.cache
     depends_on:
       db:

@@ -52,6 +52,10 @@ class Settings(BaseSettings):
     # A chunk's last element is repeated in the next chunk if it's at most this long.
     chunk_overlap_tokens: int = 50
 
+    # A table with no caption gets a copy of the paragraph right above it, which often introduces
+    # it, if that paragraph is at most this long. Power Grid's is about 20.
+    chunk_table_intro_tokens: int = 60
+
     # Embedding model from Hugging Face. Changing it means reindexing, and a migration if its
     # vector size differs.
     embedding_model: str = "BAAI/bge-base-en-v1.5"
