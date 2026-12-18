@@ -86,6 +86,11 @@ class ChatReply:
 TextHandler = Callable[[str], None]
 
 
+class RequestRefusedError(Exception):
+    """The API refused a request as it was sent (for a page, its image), so sending it again
+    gets the same answer."""
+
+
 class ContextTooLongError(Exception):
     """The conversation no longer fits in the model's context window, so every reply to it fails;
     the history is never trimmed, so only a new conversation helps."""

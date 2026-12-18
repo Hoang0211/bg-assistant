@@ -24,6 +24,7 @@ from app.llm.base import (
     ContextTooLongError,
     ImagePart,
     Part,
+    RequestRefusedError,
     StructuredCompletion,
     Tool,
     ToolCall,
@@ -71,8 +72,8 @@ class _StubStream:
 class _StubResponses:
     """Stands in for the OpenAI client's responses: records each request, returns one response.
 
-    With `error`, a structured or streamed request raises it instead, as the SDK does for a reply
-    cut off mid-object or a request the API rejects. A streamed request yields the `events` first.
+    With `error`, a request raises it instead, as the SDK does for a request the API rejects or
+    a structured reply cut off mid-object. A streamed request yields the `events` first.
     """
 
     def __init__(
@@ -88,6 +89,8 @@ class _StubResponses:
 
     async def create(self, **request: Any) -> SimpleNamespace:
         self.requests.append(request)
+        if self.error is not None:
+            raise self.error
         return self.response
 
     async def parse(self, **request: Any) -> SimpleNamespace:
@@ -661,6 +664,13 @@ async def test_openai_provider_chat_raises_any_other_rejection_as_it_is() -> Non
         await provider.chat("gpt-test", "", [], [], 1500, "low", _ignore)
 
     assert raised.value is rejected
+
+
+async def test_openai_provider_complete_raises_request_refused_for_a_rejected_request() -> None:
+    provider, _ = _openai_provider(_response("", "completed"), _bad_request("invalid_image"))
+
+    with pytest.raises(RequestRefusedError, match="rejected"):
+        await provider.complete("gpt-test", "", [], 1500, "low")
 
 
 async def test_openai_provider_aclose_closes_its_client() -> None:

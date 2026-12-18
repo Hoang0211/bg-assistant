@@ -65,8 +65,8 @@ or changes which expansions are in play. Otherwise call find_games with the name
 with ask_user, with their names as options.
 - If the game has expansions and the user hasn't said which are in play, ask with ask_user, \
 with the expansions' names as options and multiple set.
-- If the game's rulebook can't be searched (still being processed, failed to process, or none), \
-say so instead of searching.
+- If the game's rulebook can't be searched (still being processed, not fully read, failed to \
+process, or none), say so instead of searching.
 
 Answering:
 - Search with search_rules, in the words a rulebook would use. If the excerpts don't answer the \

@@ -3,15 +3,18 @@ from pathlib import Path
 
 import pymupdf
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.config import get_settings
 from app.db.models import Chunk, ChunkType, Game, Rulebook, RulebookStatus
 from app.ingestion.elements import Element, ElementKind
 from app.ingestion.embedder import FakeEmbedder
-from app.ingestion.parsers import FakeParser, LlmParser
+from app.ingestion.llm_parser import SaveMarkdown
+from app.ingestion.markdown_elements import empty_pages
+from app.ingestion.parsers import FakeParser, LlmParser, UnreadPagesError
 from app.ingestion.pipeline import ingest_rulebook
+from app.llm.base import Completion, Usage
 from app.llm.fake import FakeLLMProvider
 from tests.helpers import DeletingParser, FailingParser, add_text_page
 
@@ -20,13 +23,17 @@ RULE = (
     "On your turn, roll the dice, collect resources, then trade with others and build."
 )
 ELEMENTS = [Element(ElementKind.HEADING, "Setup", 1), Element(ElementKind.PARAGRAPH, RULE, 1)]
-MARKDOWN = f"<!-- page 1 -->\n\n# Setup\n\n{RULE}\n"
+PAGE_2_UNREAD = f"<!-- page 1 -->\n\n# Setup\n\n{RULE}\n\n<!-- page 2 -->\n"
+MARKDOWN = f"{PAGE_2_UNREAD}\n<!-- blank -->\n"
 # Page 0 breaks the chunks' page_start >= 1 check, so saving them fails.
 BAD_ELEMENTS = [Element(ElementKind.PARAGRAPH, "Each player takes five cards.", 0)]
 
 
 async def _add_rulebook(
-    db_session: AsyncSession, tmp_path: Path, markdown: str | None = None
+    db_session: AsyncSession,
+    tmp_path: Path,
+    markdown: str | None = None,
+    page_errors: dict[str, str] | None = None,
 ) -> Rulebook:
     doc = pymupdf.open()  # type: ignore[no-untyped-call]
     add_text_page(doc, "Setup", [RULE])
@@ -43,6 +50,7 @@ async def _add_rulebook(
         page_count=2,
         sha256="a" * 64,
         markdown=markdown,
+        page_errors=page_errors or {},
     )
     db_session.add(rulebook)
     await db_session.commit()
@@ -166,15 +174,85 @@ async def test_ingest_rulebook_gives_the_parser_the_stored_markdown(
     assert parser.calls == [(tmp_path / "rules.pdf", MARKDOWN)]
 
 
-async def test_ingest_rulebook_with_reparse_gives_the_parser_no_stored_markdown(
+async def test_ingest_rulebook_stores_the_page_errors_of_pages_left_unread(
+    db_session: AsyncSession, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    rulebook = await _add_rulebook(db_session, tmp_path)
+    cut_off = Completion("", complete=False, usage=Usage(0, 0, 0, 0))
+    llm = FakeLLMProvider([f"# Setup\n\n{RULE}", cut_off])
+    caplog.set_level(logging.INFO, logger="app.ingestion.pipeline")
+
+    await ingest_rulebook(
+        db_session, rulebook.id, tmp_path, LlmParser(get_settings(), llm), FakeEmbedder()
+    )
+
+    await db_session.refresh(rulebook)
+    cap = get_settings().parser_max_output_tokens
+    assert (rulebook.status, rulebook.error, rulebook.markdown) == (
+        RulebookStatus.INCOMPLETE,
+        None,  # each page's reason says why already
+        PAGE_2_UNREAD,
+    )
+    assert rulebook.page_errors == {"2": f"the reply was cut off at {cap} output tokens"}
+    # Logged as a state, not as a failure with a traceback.
+    assert caplog.records[-1].getMessage() == (
+        f"rulebook {rulebook.id} is incomplete: pages [2] couldn't be read"
+    )
+    assert caplog.records[-1].levelno == logging.INFO
+
+
+async def test_ingest_rulebook_clears_a_pages_stored_reason_once_it_reads_the_page(
     db_session: AsyncSession, tmp_path: Path
 ) -> None:
-    rulebook = await _add_rulebook(db_session, tmp_path, markdown=MARKDOWN)
-    parser = FakeParser(ELEMENTS)
+    rulebook = await _add_rulebook(
+        db_session, tmp_path, PAGE_2_UNREAD, page_errors={"2": "an old reason"}
+    )
+    llm = FakeLLMProvider([""])
+
+    await ingest_rulebook(
+        db_session, rulebook.id, tmp_path, LlmParser(get_settings(), llm), FakeEmbedder()
+    )
+
+    await db_session.refresh(rulebook)
+    assert (rulebook.status, rulebook.markdown) == (RulebookStatus.READY, MARKDOWN)
+    assert rulebook.page_errors == {}
+
+
+class _ChunkCountingParser:
+    """Counts the chunks in the database as its parse starts, then parses with FakeParser."""
+
+    def __init__(self, sessionmaker: async_sessionmaker[AsyncSession]) -> None:
+        self._sessionmaker = sessionmaker
+        self.parser = FakeParser(ELEMENTS)
+        self.chunk_counts: list[int] = []
+
+    async def parse(
+        self,
+        path: Path,
+        page_count: int,
+        markdown: str | None,
+        page_errors: dict[int, str],
+        save: SaveMarkdown,
+    ) -> list[Element]:
+        async with self._sessionmaker() as session:
+            self.chunk_counts.append(await session.scalar(select(func.count(Chunk.id))) or 0)
+        return await self.parser.parse(path, page_count, markdown, page_errors, save)
+
+
+async def test_ingest_rulebook_with_reparse_clears_the_text_errors_and_chunks_before_the_parse(
+    db_session: AsyncSession, sessionmaker: async_sessionmaker[AsyncSession], tmp_path: Path
+) -> None:
+    rulebook = await _add_rulebook(db_session, tmp_path, MARKDOWN, page_errors={"2": "old"})
+    await ingest_rulebook(db_session, rulebook.id, tmp_path, FakeParser(ELEMENTS), FakeEmbedder())
+    parser = _ChunkCountingParser(sessionmaker)
 
     await ingest_rulebook(db_session, rulebook.id, tmp_path, parser, FakeEmbedder(), reparse=True)
 
-    assert parser.calls == [(tmp_path / "rules.pdf", None)]
+    # Searched no more while the pages are read again.
+    assert parser.chunk_counts == [0]
+    assert parser.parser.calls == [(tmp_path / "rules.pdf", empty_pages(2))]
+    await db_session.refresh(rulebook)
+    assert (rulebook.markdown, rulebook.page_errors) == (empty_pages(2), {})
 
 
 async def test_ingest_rulebook_keeps_the_stored_markdown_when_the_parser_saves_none(
@@ -188,25 +266,61 @@ async def test_ingest_rulebook_keeps_the_stored_markdown_when_the_parser_saves_n
     assert rulebook.markdown == MARKDOWN
 
 
-async def test_ingest_rulebook_saves_the_error_when_parsing_fails(
-    db_session: AsyncSession, tmp_path: Path
+@pytest.mark.parametrize(
+    ("markdown", "error", "status", "message"),
+    [
+        (None, RuntimeError("no key"), RulebookStatus.INCOMPLETE, "no key"),
+        (PAGE_2_UNREAD, RuntimeError("no key"), RulebookStatus.INCOMPLETE, "no key"),
+        (PAGE_2_UNREAD, UnreadPagesError([2]), RulebookStatus.INCOMPLETE, None),
+        (
+            MARKDOWN,
+            RuntimeError("the database dropped"),
+            RulebookStatus.FAILED,
+            "the database dropped",
+        ),
+    ],
+    ids=["nothing read", "a page unread", "pages left unread", "every page read"],
+)
+async def test_ingest_rulebook_that_stops_is_incomplete_while_a_page_is_unread_else_failed(
+    db_session: AsyncSession,
+    tmp_path: Path,
+    markdown: str | None,
+    error: Exception,
+    status: RulebookStatus,
+    message: str | None,
 ) -> None:
-    rulebook = await _add_rulebook(db_session, tmp_path)
-    parser = FailingParser(RuntimeError("OPENAI_API_KEY isn't set; add it to backend/.env"))
+    rulebook = await _add_rulebook(db_session, tmp_path, markdown)
 
-    await ingest_rulebook(db_session, rulebook.id, tmp_path, parser, FakeEmbedder())
+    await ingest_rulebook(db_session, rulebook.id, tmp_path, FailingParser(error), FakeEmbedder())
 
     await db_session.refresh(rulebook)
-    assert (rulebook.status, rulebook.error) == (
-        RulebookStatus.FAILED,
-        "OPENAI_API_KEY isn't set; add it to backend/.env",
+    assert (rulebook.status, rulebook.error) == (status, message)
+
+
+async def test_ingest_rulebook_that_ends_incomplete_deletes_the_chunks(
+    db_session: AsyncSession, tmp_path: Path
+) -> None:
+    rulebook = await _add_rulebook(db_session, tmp_path, MARKDOWN)
+    await ingest_rulebook(db_session, rulebook.id, tmp_path, FakeParser(ELEMENTS), FakeEmbedder())
+    # Page 2 emptied behind the pipeline's back: no request does that for a ready rulebook
+    # without deleting the chunks itself, so this checks the pipeline's own rule.
+    await db_session.execute(
+        update(Rulebook).where(Rulebook.id == rulebook.id).values(markdown=PAGE_2_UNREAD),
+        execution_options={"synchronize_session": False},
     )
+
+    await ingest_rulebook(
+        db_session, rulebook.id, tmp_path, FailingParser(UnreadPagesError([2])), FakeEmbedder()
+    )
+
+    assert await db_session.scalar(select(Rulebook.status)) == RulebookStatus.INCOMPLETE
+    assert (await db_session.scalars(select(Chunk))).all() == []
 
 
 async def test_ingest_rulebook_keeps_the_old_chunks_when_saving_fails(
     db_session: AsyncSession, tmp_path: Path
 ) -> None:
-    rulebook = await _add_rulebook(db_session, tmp_path)
+    rulebook = await _add_rulebook(db_session, tmp_path, MARKDOWN)
     await ingest_rulebook(db_session, rulebook.id, tmp_path, FakeParser(ELEMENTS), FakeEmbedder())
 
     await ingest_rulebook(
@@ -233,7 +347,7 @@ async def test_ingest_rulebook_keeps_the_saved_markdown_when_storing_the_chunks_
     assert (rulebook.status, rulebook.markdown) == (RulebookStatus.FAILED, MARKDOWN)
 
 
-async def test_ingest_rulebook_resumes_a_parse_stopped_partway_at_its_first_missing_page(
+async def test_ingest_rulebook_reads_only_the_pages_a_stopped_parse_left_unread(
     db_session: AsyncSession, tmp_path: Path
 ) -> None:
     rulebook = await _add_rulebook(db_session, tmp_path)
@@ -242,7 +356,7 @@ async def test_ingest_rulebook_resumes_a_parse_stopped_partway_at_its_first_miss
         db_session, rulebook.id, tmp_path, LlmParser(get_settings(), stopped), FakeEmbedder()
     )
     await db_session.refresh(rulebook)
-    assert (rulebook.status, rulebook.markdown) == (RulebookStatus.FAILED, MARKDOWN)
+    assert (rulebook.status, rulebook.markdown) == (RulebookStatus.INCOMPLETE, PAGE_2_UNREAD)
 
     resumed = FakeLLMProvider([""])  # the second page is blank
     await ingest_rulebook(
@@ -250,8 +364,7 @@ async def test_ingest_rulebook_resumes_a_parse_stopped_partway_at_its_first_miss
     )
 
     await db_session.refresh(rulebook)
-    assert rulebook.status == RulebookStatus.READY
-    assert rulebook.markdown == f"{MARKDOWN}\n<!-- page 2 -->\n"
+    assert (rulebook.status, rulebook.markdown) == (RulebookStatus.READY, MARKDOWN)
     assert len(resumed.calls) == 1  # page 1 isn't paid for again
 
 

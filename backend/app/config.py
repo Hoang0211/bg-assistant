@@ -110,6 +110,9 @@ class Settings(BaseSettings):
     parser_model: str = "gpt-6.1-terra"
     parser_reasoning_effort: ReasoningEffort = "low"
     parser_max_output_tokens: int = 4000
+    # A page the model can't read is skipped and the parse goes on, but this many in a row stop
+    # it, since then the cause is likely not the pages (a wrong setting, say).
+    parse_max_failures_in_a_row: int = 3
 
     # Each page is rendered so its longer side is this many pixels: enough for the densest page
     # tried, at about 3,300 input tokens a page.

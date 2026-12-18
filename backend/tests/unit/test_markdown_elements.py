@@ -4,12 +4,15 @@ from app.db.models import ChunkType
 from app.ingestion.chunker import ChunkLimits, TextChunk, chunk_elements
 from app.ingestion.elements import Element, ElementKind
 from app.ingestion.markdown_elements import (
+    empty_pages,
     has_every_page,
+    is_whole,
     markdown_to_elements,
     pages_from_start,
     split_pages,
-    with_every_page,
-    without_unread_end,
+    unread_pages,
+    with_page_text,
+    without_blank_marks,
 )
 
 
@@ -172,6 +175,22 @@ def test_markdown_to_elements_returns_nothing_for_no_text() -> None:
     assert markdown_to_elements("<!-- page 1 -->\n\n<!-- page 2 -->\n") == []
 
 
+def test_markdown_to_elements_reads_no_text_from_a_blank_line_mark() -> None:
+    markdown = (
+        "<!-- page 1 -->\n\n<!-- blank -->\n\n<!-- page 2 -->\n\n<!-- blank -->  \nScoring.\n"
+    )
+
+    assert markdown_to_elements(markdown) == [Element(ElementKind.PARAGRAPH, "Scoring.", 2)]
+
+
+def test_markdown_to_elements_reads_a_blank_mark_inside_a_line_as_text() -> None:
+    markdown = "<!-- page 1 -->\n\nScoring. <!-- blank -->\n"
+
+    assert markdown_to_elements(markdown) == [
+        Element(ElementKind.PARAGRAPH, "Scoring. <!-- blank -->", 1)
+    ]
+
+
 def test_markdown_to_elements_gives_the_chunker_one_chunk_per_page_of_a_section() -> None:
     markdown = (
         "<!-- page 3 -->\n\n## Setup\n\n### Market\n\nPlace the board.\n\n"
@@ -311,60 +330,85 @@ def test_has_every_page_needs_exactly_the_rulebooks_pages() -> None:
     assert not has_every_page(two_pages, 1)
 
 
-SETUP = "<!-- page 1 -->\n\n# Setup\n"
 EMPTY_THREE_PAGES = "<!-- page 1 -->\n\n<!-- page 2 -->\n\n<!-- page 3 -->\n"
 
 
-@pytest.mark.parametrize(
-    ("stored", "whole"),
-    [
-        (None, EMPTY_THREE_PAGES),
-        (SETUP, SETUP + "\n<!-- page 2 -->\n\n<!-- page 3 -->\n"),
-        (
-            SETUP + "\n<!-- page 2 -->\n\n<!-- page 3 -->\n\nScoring.\n",
-            SETUP + "\n<!-- page 2 -->\n\n<!-- page 3 -->\n\nScoring.\n",
-        ),
-        ("<!-- page 2 -->\n\n# Scoring\n", EMPTY_THREE_PAGES),
-        (SETUP + "\n<!-- page 2 -->\n\n<!-- page 3 -->\n\n<!-- page 4 -->\n", EMPTY_THREE_PAGES),
-    ],
-    ids=["none", "page 1 of 3", "every page", "pages out of order", "more pages than the PDF"],
-)
-def test_with_every_page_adds_an_empty_line_for_each_page_the_parse_did_not_reach(
-    stored: str | None, whole: str
-) -> None:
-    # The pages the parser would resume after, then a line for each page it hasn't written.
-    assert with_every_page(stored, 3) == whole
-    assert has_every_page(whole, 3)
-
-
-TYPED_PAGE_2 = SETUP + "\n<!-- page 2 -->\n\nScoring.\n"
+def test_empty_pages_has_a_line_for_each_page_and_every_page_unread() -> None:
+    assert empty_pages(3) == EMPTY_THREE_PAGES
+    assert has_every_page(EMPTY_THREE_PAGES, 3)
+    assert unread_pages(EMPTY_THREE_PAGES) == [1, 2, 3]
 
 
 @pytest.mark.parametrize(
-    ("markdown", "first_unread", "kept"),
+    ("page_2", "unread"),
     [
-        (SETUP + "\n<!-- page 2 -->\n\n<!-- page 3 -->\n", 2, SETUP),
-        (TYPED_PAGE_2 + "\n<!-- page 3 -->\n", 2, TYPED_PAGE_2),
-        (SETUP + "\n<!-- page 2 -->\n\n<!-- page 3 -->\n\nEnd.\n", 2, None),
-        (TYPED_PAGE_2 + "\n<!-- page 3 -->\n\nEnd.", 2, None),
-        (SETUP + "\n<!-- page 2 -->\n \t\n<!-- page 3 -->\n", 2, SETUP),
-        (EMPTY_THREE_PAGES + "\nEnd.\n", 3, None),
-        (EMPTY_THREE_PAGES, 3, "<!-- page 1 -->\n\n<!-- page 2 -->\n"),
-        (EMPTY_THREE_PAGES, 1, ""),
+        ("", True),
+        ("\n \t\n", True),
+        ("\n# Scoring\n", False),
+        ("\n<!-- blank -->\n", False),
+        ("\n<!-- blank -->  \n", False),
+        ("\n<!-- blank -->\n\nScoring.\n", False),
     ],
     ids=[
-        "nothing typed",
-        "the first unread page typed",
-        "the last page typed, one before it left empty",
-        "every page typed",
-        "only whitespace typed",
-        "read pages kept empty, the last typed",
-        "read pages kept empty, nothing typed",
-        "no page read, nothing typed",
+        "nothing",
+        "only whitespace",
+        "text",
+        "the blank mark",
+        "the blank mark with trailing spaces",
+        "the blank mark and text",
     ],
 )
-def test_without_unread_end_drops_the_empty_pages_at_the_end_that_no_parse_read(
-    markdown: str, first_unread: int, kept: str | None
+def test_unread_pages_lists_the_pages_with_nothing_under_their_line(
+    page_2: str, unread: bool
 ) -> None:
-    # None: nothing to drop, so the Markdown comes back as it is.
-    assert without_unread_end(markdown, first_unread) == (markdown if kept is None else kept)
+    markdown = f"<!-- page 1 -->\n\n# Setup\n\n<!-- page 2 -->\n{page_2}\n<!-- page 3 -->\n"
+
+    assert unread_pages(markdown) == ([2, 3] if unread else [3])
+
+
+@pytest.mark.parametrize(
+    ("markdown", "page_count", "whole"),
+    [
+        (None, 1, False),
+        ("<!-- page 1 -->\n\n# Setup\n\n<!-- page 2 -->\n\n<!-- blank -->\n", 2, True),
+        ("<!-- page 1 -->\n\n# Setup\n\n<!-- page 2 -->\n", 2, False),
+        ("<!-- page 1 -->\n\n# Setup\n", 2, False),
+    ],
+    ids=["no markdown", "every page read", "a page unread", "a page line missing"],
+)
+def test_is_whole_needs_a_line_for_each_page_and_every_page_read(
+    markdown: str | None, page_count: int, whole: bool
+) -> None:
+    assert is_whole(markdown, page_count) is whole
+
+
+def test_without_blank_marks_drops_only_lines_that_are_the_mark() -> None:
+    # As the reader and the page states take it: an indented mark is text.
+    text = "<!-- blank -->\nKeep <!-- blank --> here.\n<!-- blank -->  \n  <!-- blank -->\nEnd.\n"
+
+    assert without_blank_marks(text) == "Keep <!-- blank --> here.\n  <!-- blank -->\nEnd.\n"
+
+
+@pytest.mark.parametrize(
+    ("page", "markdown"),
+    [
+        (1, "<!-- page 1 -->\n\nScoring.\n\n<!-- page 2 -->\n\n<!-- page 3 -->\n"),
+        (2, "<!-- page 1 -->\n\n<!-- page 2 -->\n\nScoring.\n\n<!-- page 3 -->\n"),
+        (3, "<!-- page 1 -->\n\n<!-- page 2 -->\n\n<!-- page 3 -->\n\nScoring.\n"),
+    ],
+    ids=["the first page", "a middle page", "the last page"],
+)
+def test_with_page_text_puts_the_text_under_its_page_line(page: int, markdown: str) -> None:
+    assert with_page_text(EMPTY_THREE_PAGES, page, "Scoring.") == markdown
+
+
+def test_with_page_text_replaces_the_page_and_keeps_the_others_as_they_are() -> None:
+    markdown = (
+        "<!-- page 1 -->\n# Setup  \n<!-- page 2 -->\n\nOld text.\n\n\n"
+        "<!-- page 3 -->\r\n\n  Indented end."
+    )
+
+    assert with_page_text(markdown, 2, "\nNew text.\n") == (
+        "<!-- page 1 -->\n# Setup  \n<!-- page 2 -->\n\nNew text.\n\n"
+        "<!-- page 3 -->\r\n\n  Indented end."
+    )

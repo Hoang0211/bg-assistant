@@ -104,7 +104,8 @@ class RulebookStatus(StrEnum):
     UPLOADED = "uploaded"
     PROCESSING = "processing"
     READY = "ready"
-    FAILED = "failed"
+    INCOMPLETE = "incomplete"  # some pages are still unread, so it isn't searched
+    FAILED = "failed"  # every page is read, but indexing the text failed
 
 
 class Rulebook(Base):
@@ -126,8 +127,11 @@ class Rulebook(Base):
     error: Mapped[str | None] = mapped_column(Text)
     parse_report: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
-    # The LLM parser's Markdown, kept so parsing again doesn't pay for the model again.
+    # The LLM parser's Markdown, kept so parsing again doesn't pay for the model again: each page
+    # under its `<!-- page N -->` line, and a page with nothing under it is still unread.
     markdown: Mapped[str | None] = mapped_column(Text)
+    # Why the last try at each page failed, by page number, for the pages still unread to show.
+    page_errors: Mapped[dict[str, str]] = mapped_column(JSONB, server_default=text("'{}'"))
 
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
