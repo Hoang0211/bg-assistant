@@ -170,6 +170,22 @@ describe("NewChatView", () => {
     },
   );
 
+  it("opens the chat's page with its message box focused, since the one typed in is gone", async () => {
+    const created = { ...conversationDetails[0], id: 100 };
+    server.use(
+      chatHandlers.send.clarification,
+      http.get(url("/chat/100"), () => HttpResponse.json<ConversationDetail>(created)),
+    );
+    renderView(<NewChatView />);
+
+    send("How do I set up?");
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/chat/100"));
+    cleanup();
+    renderView(<ChatView conversationId={100} />);
+
+    expect(await screen.findByRole("textbox", { name: "Message" })).toHaveFocus();
+  });
+
   it("puts the message back with the reason when the chat can't be started", async () => {
     server.use(chatHandlers.create.ruleViolation);
     renderView(<NewChatView />);
@@ -355,6 +371,40 @@ describe("ChatView", () => {
     await waitFor(() => expect(sent).toEqual([{ text: "Azul" }]));
     expect(screen.getByText(whichGame.question)).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Quick answers" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      "with Send",
+      ROBBER,
+      async () => {
+        fireEvent.change(screen.getByRole("textbox", { name: "Message" }), {
+          target: { value: "And on a 2?" },
+        });
+        return screen.getByRole("button", { name: "Send" });
+      },
+    ],
+    ["with an option", WAITING, () => screen.findByRole("button", { name: "Azul" })],
+  ])(
+    "puts focus in the message box when a message is sent %s, for the next one",
+    async (_, conversationId, buttonToClick) => {
+      server.use(chatHandlers.send.loading);
+      renderView(<ChatView conversationId={conversationId} />);
+      await gameSelect();
+
+      const button = await buttonToClick();
+      button.focus(); // as a click would
+      fireEvent.click(button);
+
+      await waitFor(() => expect(screen.getByRole("textbox", { name: "Message" })).toHaveFocus());
+    },
+  );
+
+  it("leaves focus where it is when a saved chat is opened", async () => {
+    renderView(<ChatView conversationId={ROBBER} />);
+    await gameSelect();
+
+    expect(screen.getByRole("textbox", { name: "Message" })).not.toHaveFocus();
   });
 
   it.each([

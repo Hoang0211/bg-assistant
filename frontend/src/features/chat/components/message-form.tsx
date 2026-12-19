@@ -15,18 +15,23 @@ const schema = z.object({ text: z.string().trim().min(1, "Write a message first.
  * The box for a message, sent with Send or Enter (Shift+Enter starts a new line). It empties as
  * the message is sent; if `onSend` throws, such as when the chat couldn't be started, the message
  * comes back with the error above it. Nothing more is sent until `onSend` is done. While
- * `replying`, Stop takes Send's place, and the box can still be typed in.
+ * `replying`, Stop takes Send's place, and the box can still be typed in. `boxRef` is given the
+ * box, for the chat to focus it, and `autoFocus` focuses it as the form appears.
  */
 export function MessageForm({
   replying,
   placeholder,
   onSend,
   onStop,
+  boxRef,
+  autoFocus = false,
 }: {
   replying: boolean;
   placeholder: string;
   onSend: (text: string) => Promise<void>;
   onStop: () => void;
+  boxRef?: React.RefObject<HTMLTextAreaElement | null>;
+  autoFocus?: boolean;
 }) {
   const id = useId();
   const form = useForm({ resolver: zodResolver(schema), defaultValues: { text: "" } });
@@ -48,6 +53,7 @@ export function MessageForm({
   const busy = form.formState.isSubmitting || sending;
   const { errors } = form.formState;
   const message = errors.text?.message ?? errors.root?.save?.message;
+  const { ref: registerBox, ...textField } = form.register("text");
 
   return (
     <form onSubmit={onSubmit} noValidate className="space-y-2">
@@ -64,7 +70,14 @@ export function MessageForm({
           placeholder={placeholder}
           rows={2}
           className="max-h-48 min-h-0 resize-none"
-          {...form.register("text")}
+          autoFocus={autoFocus}
+          {...textField}
+          ref={(box) => {
+            registerBox(box);
+            if (boxRef) {
+              boxRef.current = box;
+            }
+          }}
           onKeyDown={(event) => {
             // Not while an input method is still composing a character, which Enter confirms.
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
