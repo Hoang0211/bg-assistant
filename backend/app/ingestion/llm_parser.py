@@ -7,14 +7,20 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from app.config import Settings
-from app.ingestion.markdown_elements import resume_point, with_page
+from app.ingestion.markdown_elements import (
+    BLANK_PAGE,
+    empty_pages,
+    has_every_page,
+    unread_pages,
+    with_page_text,
+)
 from app.ingestion.pdf_info import render_page
-from app.llm.base import ImagePart, LLMProvider
+from app.llm.base import Completion, ImagePart, LLMProvider, RequestRefusedError
 
 logger = logging.getLogger(__name__)
 
-# Stores the Markdown parsed so far with the rulebook.
-SaveMarkdown = Callable[[str], Awaitable[None]]
+# Stores the rulebook's Markdown so far and, by page, why each page still unread failed.
+SaveMarkdown = Callable[[str, dict[int, str]], Awaitable[None]]
 
 # The contract for each page's Markdown, the same on every call. It's under OpenAI's 1,024-token
 # minimum for prompt caching, so each page pays for it in full (about 450 tokens).
@@ -42,8 +48,12 @@ square brackets, such as [wood]. Leave out decorative icons and symbols.
 10. Output only the Markdown, with no code fences and no comments."""
 
 
-class TruncatedPageError(Exception):
-    """Raised when a page's Markdown reached the output-token cap before it was finished."""
+class PageError(Exception):
+    """Raised when one page can't be read; the parse notes why and goes on to the next page."""
+
+
+class TooManyPageErrorsError(Exception):
+    """Raised when `parse_max_failures_in_a_row` pages in a row can't be read."""
 
 
 # A code fence around a whole reply, which rule 10 forbids but a model sometimes writes anyway.
@@ -55,28 +65,12 @@ def _without_fence(text: str) -> str:
     return fenced[1].strip() if fenced else text
 
 
-async def parse_pdf_to_markdown(
-    path: Path,
-    page_count: int,
-    llm: LLMProvider,
-    settings: Settings,
-    save: SaveMarkdown,
-    stored: str | None = None,
-) -> str:
-    """Write a PDF as Markdown, one model call per page, each page after a `<!-- page N -->` line.
-
-    Pages are sent one at a time, and the Markdown so far is saved after each one, so a failure
-    stops before the remaining pages are paid for, and keeps the ones already paid for. `stored`
-    is the copy saved last time: the parse goes on from its first missing page, or starts again
-    from page 1 if the copy can't be trusted (see `resume_point`).
-    """
-    markdown, done = resume_point(stored, page_count)
-    if 0 < done < page_count:
-        logger.info("resuming the parse at page %d of %d", done + 1, page_count)
-
-    input_tokens = output_tokens = 0
-    for page in range(done + 1, page_count + 1):
+async def _read_page(path: Path, page: int, llm: LLMProvider, settings: Settings) -> Completion:
+    try:
         png = await asyncio.to_thread(render_page, path, page, settings.parser_image_px)
+    except Exception as error:
+        raise PageError(f"the page couldn't be drawn from the PDF: {error}") from error
+    try:
         completion = await llm.complete(
             settings.parser_model,
             _INSTRUCTIONS,
@@ -84,12 +78,69 @@ async def parse_pdf_to_markdown(
             settings.parser_max_output_tokens,
             settings.parser_reasoning_effort,
         )
-        if not completion.complete:
-            raise TruncatedPageError(
-                f"page {page}'s Markdown was cut off at {settings.parser_max_output_tokens} "
-                "output tokens"
-            )
+    except RequestRefusedError as error:
+        raise PageError(f"the model's API refused the page: {error}") from error
+    if not completion.complete:
+        raise PageError(
+            f"the reply was cut off at {settings.parser_max_output_tokens} output tokens"
+        )
+    return completion
 
+
+async def parse_pdf_to_markdown(
+    path: Path,
+    page_count: int,
+    llm: LLMProvider,
+    settings: Settings,
+    save: SaveMarkdown,
+    stored: str | None = None,
+    page_errors: dict[int, str] | None = None,
+) -> str:
+    """Write a PDF's pages as Markdown, one model call per page, each page under its
+    `<!-- page N -->` line, and return it.
+
+    Only the pages still empty in `stored` are read, in order: every page when there's no stored
+    copy, or when it doesn't have a line for each page (then it isn't trusted). Each call gets
+    only its page's image, so pages can be read in any order. The Markdown and the reasons in
+    `page_errors` are saved after each page, so a failure keeps the pages already paid for.
+
+    A page the model can't read (`PageError`) is left empty, with its reason, and the parse goes
+    on; so the Markdown returned can still have empty pages. Any other error stops the parse,
+    since every page would fail the same way, as do `parse_max_failures_in_a_row` page errors
+    in a row. A page that already failed in an earlier run (it has a reason in `page_errors`)
+    neither counts towards that nor breaks a run of them: it may well fail the same way again,
+    and the pages never tried after it must still be read. A page the model finds blank gets
+    `<!-- blank -->`, so it isn't read again.
+    """
+    if stored is not None and has_every_page(stored, page_count):
+        markdown = stored
+    else:
+        markdown = empty_pages(page_count)
+    errors = dict(page_errors or {})
+    failed_before = set(errors)
+    unread = unread_pages(markdown)
+    if 0 < len(unread) < page_count:
+        logger.info("reading the %d of %d pages not read yet", len(unread), page_count)
+
+    input_tokens = output_tokens = in_a_row = 0
+    for page in unread:
+        try:
+            completion = await _read_page(path, page, llm, settings)
+        except PageError as error:
+            errors[page] = str(error)
+            await save(markdown, errors)
+            logger.warning("page %d of %d couldn't be read: %s", page, page_count, error)
+            if page in failed_before:
+                continue
+            in_a_row += 1
+            if in_a_row == settings.parse_max_failures_in_a_row:
+                raise TooManyPageErrorsError(
+                    f"{in_a_row} pages in a row couldn't be read, so the parse stopped "
+                    f"(page {page}: {error})"
+                ) from error
+            continue
+
+        in_a_row = 0
         input_tokens += completion.usage.input_tokens
         output_tokens += completion.usage.output_tokens
         logger.info(
@@ -99,7 +150,9 @@ async def parse_pdf_to_markdown(
             input_tokens,
             output_tokens,
         )
-        markdown = with_page(markdown, page, _without_fence(completion.text.strip()))
-        await save(markdown)
+        errors.pop(page, None)
+        text = _without_fence(completion.text.strip())
+        markdown = with_page_text(markdown, page, text or BLANK_PAGE)
+        await save(markdown, errors)
 
     return markdown

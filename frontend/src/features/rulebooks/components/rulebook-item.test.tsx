@@ -36,7 +36,7 @@ describe("RulebookItem", () => {
   it("shows the rulebook's notes", () => {
     renderItem(fixture("azul-rules.pdf"));
 
-    expect(screen.getByText("page 3 couldn't be read: the reply was cut off")).toBeInTheDocument();
+    expect(screen.getByText("Connection error.")).toBeInTheDocument();
   });
 
   // Which actions show, and focus going back to them, are in RulebookActions' and

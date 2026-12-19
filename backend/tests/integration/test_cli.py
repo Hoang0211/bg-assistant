@@ -16,7 +16,8 @@ from app.config import Settings, get_settings
 from app.db.models import Chunk, Game, Rulebook, RulebookStatus
 from app.ingestion.elements import Element, ElementKind
 from app.ingestion.embedder import FakeEmbedder
-from app.ingestion.parsers import FakeParser, LlmParser
+from app.ingestion.markdown_elements import empty_pages
+from app.ingestion.parsers import FakeParser, LlmParser, UnreadPagesError
 from app.llm.fake import FakeLLMProvider
 from tests.helpers import DeletingParser, FailingParser, make_pdf
 
@@ -61,7 +62,7 @@ async def test_reindex_ingests_every_rulebook_again(
     assert failed == 0
     assert statuses == [RulebookStatus.READY, RulebookStatus.READY]
     assert len(chunks) == 2
-    assert capsys.readouterr().out.splitlines()[-1] == "reindexed 2 rulebooks, 0 failed"
+    assert capsys.readouterr().out.splitlines()[-1] == "reindexed 2 rulebooks, 0 not ready"
 
 
 async def test_reindex_with_a_game_ingests_only_its_rulebooks(
@@ -76,21 +77,49 @@ async def test_reindex_with_a_game_ingests_only_its_rulebooks(
     assert [path.name for path, _ in parser.calls] == ["catan.pdf"]
 
 
-async def test_reindex_prints_why_a_rulebook_failed(
+@pytest.mark.parametrize(
+    ("markdown", "error", "lines"),
+    [
+        (
+            None,
+            RuntimeError("no key"),
+            ["incomplete, pages not read: all", "  the parse stopped: no key"],
+        ),
+        (
+            "<!-- page 1 -->\n\n<!-- page 2 -->\n\nRoll.\n\n<!-- page 3 -->\n",
+            UnreadPagesError([1, 3]),
+            ["incomplete, pages not read: 1, 3"],
+        ),
+        (
+            "<!-- page 1 -->\n\nRoll.\n\n<!-- page 2 -->\n\nRoll.\n\n<!-- page 3 -->\n\nRoll.\n",
+            RuntimeError("the database dropped"),
+            ["failed: the database dropped"],
+        ),
+    ],
+    ids=["nothing read", "pages left unread", "every page read"],
+)
+async def test_reindex_prints_why_a_rulebook_is_not_ready(
     db_session: AsyncSession,
     sessionmaker: async_sessionmaker[AsyncSession],
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
+    markdown: str | None,
+    error: Exception,
+    lines: list[str],
 ) -> None:
     rulebook = await _add_rulebook(db_session, tmp_path, "Catan", "catan.pdf", RulebookStatus.READY)
-    parser = FailingParser(RuntimeError("parsing failed 3 times"))
+    rulebook.page_count = 3
+    rulebook.markdown = markdown
+    await db_session.commit()
 
-    failed = await reindex(sessionmaker, tmp_path, parser, FakeEmbedder())
+    failed = await reindex(sessionmaker, tmp_path, FailingParser(error), FakeEmbedder())
 
     assert failed == 1
+    first, *rest = lines
     assert capsys.readouterr().out.splitlines() == [
-        f"rulebook {rulebook.id} (catan.pdf): failed: parsing failed 3 times",
-        "reindexed 1 rulebooks, 1 failed",
+        f"rulebook {rulebook.id} (catan.pdf): {first}",
+        *rest,
+        "reindexed 1 rulebooks, 1 not ready",
     ]
 
 
@@ -108,11 +137,11 @@ async def test_reindex_skips_a_rulebook_deleted_while_it_is_ingested(
     assert failed == 0
     assert capsys.readouterr().out.splitlines() == [
         f"rulebook {rulebook.id}: deleted, skipped",
-        "reindexed 0 rulebooks, 0 failed",
+        "reindexed 0 rulebooks, 0 not ready",
     ]
 
 
-async def test_reindex_with_reparse_gives_the_parser_no_stored_markdown(
+async def test_reindex_with_reparse_gives_the_parser_every_page_unread(
     db_session: AsyncSession, sessionmaker: async_sessionmaker[AsyncSession], tmp_path: Path
 ) -> None:
     rulebook = await _add_rulebook(db_session, tmp_path, "Catan", "catan.pdf", RulebookStatus.READY)
@@ -122,7 +151,7 @@ async def test_reindex_with_reparse_gives_the_parser_no_stored_markdown(
 
     await reindex(sessionmaker, tmp_path, parser, FakeEmbedder(), reparse=True)
 
-    assert parser.calls == [(tmp_path / "catan.pdf", None)]
+    assert parser.calls == [(tmp_path / "catan.pdf", empty_pages(1))]
 
 
 def test_parser_reads_the_game_option() -> None:

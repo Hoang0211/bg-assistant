@@ -42,8 +42,9 @@ def test_compare_page_counts_the_missing_and_added_words() -> None:
         ("SETUP\nPlace the board.", "## Setup\n\n> - Place *the* **board**."),
         ("the player’s turn", "the player's turn"),
         ("every-\nbody wins", "everybody wins"),
+        ("", "<!-- blank -->\n"),
     ],
-    ids=["case and symbols", "curly apostrophe", "hyphen at a line break"],
+    ids=["case and symbols", "curly apostrophe", "hyphen at a line break", "the blank mark"],
 )
 def test_compare_page_finds_no_difference_in_formatting(pdf_text: str, markdown: str) -> None:
     overlap = compare_page(1, pdf_text, markdown)
@@ -106,8 +107,16 @@ async def test_rulebook_overlaps_compares_each_rulebooks_markdown_with_its_pdf(
     ] == [("parsed.pdf", 1, [1.0]), ("new.pdf", 1, [0.0])]
 
 
-async def test_rulebook_overlaps_counts_markdown_from_a_parse_stopped_partway_as_none(
-    db_session: AsyncSession, tmp_path: Path
+@pytest.mark.parametrize(
+    "markdown",
+    [
+        f"<!-- page 1 -->\n\n# Setup\n\n{RULE}\n",
+        f"<!-- page 1 -->\n\n# Setup\n\n{RULE}\n\n<!-- page 2 -->\n",
+    ],
+    ids=["page 2's line missing", "page 2 unread"],
+)
+async def test_rulebook_overlaps_counts_markdown_without_every_page_read_as_none(
+    db_session: AsyncSession, tmp_path: Path, markdown: str
 ) -> None:
     doc = pymupdf.open()  # type: ignore[no-untyped-call]
     add_text_page(doc, "Setup", [RULE])
@@ -123,7 +132,7 @@ async def test_rulebook_overlaps_counts_markdown_from_a_parse_stopped_partway_as
             storage_path="rules.pdf",
             page_count=2,
             sha256="a" * 64,
-            markdown=f"<!-- page 1 -->\n\n# Setup\n\n{RULE}\n",
+            markdown=markdown,
         )
     )
     await db_session.flush()

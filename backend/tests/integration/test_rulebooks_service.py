@@ -6,7 +6,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.config import get_settings
-from app.db.models import Game, Rulebook, RulebookStatus
+from app.db.models import Chunk, ChunkType, Game, Rulebook, RulebookStatus
+from app.ingestion.embedder import FakeEmbedder
 from app.ingestion.pdf_info import InvalidPdfError
 from app.schemas.games import GameCreate
 from app.schemas.rulebooks import RulebookUpdate
@@ -20,11 +21,11 @@ from app.services.rulebooks import (
     RulebookTooLargeError,
     add_rulebook,
     delete_rulebook,
-    first_unread_page,
     get_rulebook,
     list_rulebooks,
     markdown_to_edit,
     queue_ingestion,
+    unread_page_reasons,
     update_markdown,
     update_rulebook,
 )
@@ -305,7 +306,8 @@ async def test_delete_rulebook_succeeds_when_its_file_is_already_gone(
 
 
 TWO_PAGES = "<!-- page 1 -->\n\n# Setup\n\n<!-- page 2 -->\n\n# Scoring\n"
-FIRST_PAGE = "<!-- page 1 -->\n\n# Setup\n"
+PAGE_2_UNREAD = "<!-- page 1 -->\n\n# Setup\n\n<!-- page 2 -->\n"
+NO_PAGE_READ = "<!-- page 1 -->\n\n<!-- page 2 -->\n"
 
 
 async def add_parsed_rulebook(
@@ -314,16 +316,40 @@ async def add_parsed_rulebook(
     markdown: str | None = TWO_PAGES,
     status: RulebookStatus = RulebookStatus.READY,
     error: str | None = None,
+    page_errors: dict[str, str] | None = None,
 ) -> Rulebook:
-    """A two-page rulebook whose ingestion ended with this Markdown, status and error."""
+    """A two-page rulebook whose ingestion ended with this Markdown, status and errors, and with
+    a chunk, which it would have only when ready."""
     rulebook = await add_rulebook(
         session, await add_game(session), "rules.pdf", make_pdf(2), tmp_path
     )
     rulebook.markdown = markdown
     rulebook.status = status
     rulebook.error = error
+    rulebook.page_errors = page_errors or {}
+    session.add(
+        Chunk(
+            rulebook_id=rulebook.id,
+            game_id=rulebook.game_id,
+            section_path="Setup",
+            chunk_type=ChunkType.SECTION,
+            page_start=1,
+            page_end=1,
+            content="Setup",
+            embedding=FakeEmbedder().embed_query("Setup"),
+        )
+    )
     await session.commit()
     return rulebook
+
+
+async def chunk_count(session: AsyncSession, rulebook: Rulebook) -> int:
+    return (
+        await session.scalar(
+            select(func.count()).select_from(Chunk).where(Chunk.rulebook_id == rulebook.id)
+        )
+        or 0
+    )
 
 
 @pytest.mark.parametrize(
@@ -331,21 +357,21 @@ async def add_parsed_rulebook(
     [
         (TWO_PAGES, RulebookStatus.READY, TWO_PAGES),
         (TWO_PAGES, RulebookStatus.FAILED, TWO_PAGES),
-        (FIRST_PAGE, RulebookStatus.FAILED, FIRST_PAGE + "\n<!-- page 2 -->\n"),
-        (None, RulebookStatus.FAILED, "<!-- page 1 -->\n\n<!-- page 2 -->\n"),
-        (FIRST_PAGE, RulebookStatus.PROCESSING, None),
+        (PAGE_2_UNREAD, RulebookStatus.INCOMPLETE, PAGE_2_UNREAD),
+        (None, RulebookStatus.INCOMPLETE, NO_PAGE_READ),
+        (PAGE_2_UNREAD, RulebookStatus.PROCESSING, PAGE_2_UNREAD),
         (None, RulebookStatus.UPLOADED, None),
     ],
     ids=[
         "ready",
-        "failed after its parse",
-        "failed on page 2",
-        "failed on page 1",
+        "failed to index",
+        "page 2 unread",
+        "stopped before page 1",
         "parsing page 2",
-        "waiting for its parse",
+        "waiting for its first parse",
     ],
 )
-async def test_markdown_to_edit_fills_in_the_pages_a_failed_parse_did_not_reach(
+async def test_markdown_to_edit_has_a_line_for_each_page_once_a_parse_stopped(
     db_session: AsyncSession,
     tmp_path: Path,
     markdown: str | None,
@@ -358,33 +384,57 @@ async def test_markdown_to_edit_fills_in_the_pages_a_failed_parse_did_not_reach(
 
 
 @pytest.mark.parametrize(
-    ("markdown", "status", "unread_from"),
+    ("markdown", "status", "page_errors", "unread"),
     [
-        (TWO_PAGES, RulebookStatus.READY, None),
-        (TWO_PAGES, RulebookStatus.FAILED, None),
-        (FIRST_PAGE, RulebookStatus.FAILED, 2),
-        (None, RulebookStatus.FAILED, 1),
-        (FIRST_PAGE, RulebookStatus.PROCESSING, None),
+        (TWO_PAGES, RulebookStatus.READY, {}, {}),
+        (PAGE_2_UNREAD, RulebookStatus.INCOMPLETE, {"2": "cut off"}, {2: "cut off"}),
+        (None, RulebookStatus.INCOMPLETE, {}, {1: None, 2: None}),
+        (TWO_PAGES, RulebookStatus.READY, {"2": "cut off"}, {}),
+        (None, RulebookStatus.UPLOADED, {}, {}),
+        (PAGE_2_UNREAD, RulebookStatus.PROCESSING, {}, {2: None}),
+        # Ready means whole, so its text isn't read for unread pages.
+        (PAGE_2_UNREAD, RulebookStatus.READY, {}, {}),
     ],
-    ids=["ready", "failed after its parse", "failed on page 2", "failed on page 1", "parsing"],
+    ids=[
+        "every page read",
+        "page 2 unread after a try",
+        "no page tried",
+        "a reason for a page typed in since",
+        "waiting for its first parse",
+        "parsing page 2",
+        "ready",
+    ],
 )
-async def test_first_unread_page_is_where_a_failed_parse_stopped(
+async def test_unread_page_reasons_gives_each_unread_page_its_last_reason(
     db_session: AsyncSession,
     tmp_path: Path,
     markdown: str | None,
     status: RulebookStatus,
-    unread_from: int | None,
-) -> None:
-    rulebook = await add_parsed_rulebook(db_session, tmp_path, markdown, status)
-
-    assert first_unread_page(rulebook) == unread_from
-
-
-async def test_update_markdown_replaces_it_and_marks_the_rulebook_to_be_ingested(
-    db_session: AsyncSession, tmp_path: Path
+    page_errors: dict[str, str],
+    unread: dict[int, str | None],
 ) -> None:
     rulebook = await add_parsed_rulebook(
-        db_session, tmp_path, TWO_PAGES, RulebookStatus.FAILED, "the embedding model couldn't load"
+        db_session, tmp_path, markdown, status, page_errors=page_errors
+    )
+
+    assert unread_page_reasons(rulebook) == unread
+
+
+@pytest.mark.parametrize(
+    ("stored", "status"),
+    [
+        (TWO_PAGES, RulebookStatus.READY),
+        (TWO_PAGES, RulebookStatus.FAILED),
+        (PAGE_2_UNREAD, RulebookStatus.INCOMPLETE),
+        (None, RulebookStatus.INCOMPLETE),
+    ],
+    ids=["ready", "failed to index", "page 2 unread", "no page read"],
+)
+async def test_update_markdown_with_every_page_marks_the_rulebook_to_be_ingested_with_no_chunks(
+    db_session: AsyncSession, tmp_path: Path, stored: str | None, status: RulebookStatus
+) -> None:
+    rulebook = await add_parsed_rulebook(
+        db_session, tmp_path, stored, status, "the embedding model couldn't load"
     )
     edited = TWO_PAGES.replace("# Scoring", "# Scoring\n\nThe most points wins.")
 
@@ -396,6 +446,34 @@ async def test_update_markdown_replaces_it_and_marks_the_rulebook_to_be_ingested
         RulebookStatus.UPLOADED,
         None,
     )
+    # Search stops until the edit is indexed, rather than answer from the text before it.
+    assert await chunk_count(db_session, rulebook) == 0
+
+
+@pytest.mark.parametrize(
+    ("stored", "status"),
+    [(TWO_PAGES, RulebookStatus.READY), (PAGE_2_UNREAD, RulebookStatus.INCOMPLETE)],
+    ids=["ready", "incomplete"],
+)
+async def test_update_markdown_with_a_page_left_empty_makes_it_incomplete_with_no_chunks(
+    db_session: AsyncSession, tmp_path: Path, stored: str, status: RulebookStatus
+) -> None:
+    # Saving is free: the model reads the empty page only when Retry asks for it.
+    rulebook = await add_parsed_rulebook(
+        db_session, tmp_path, stored, status, "the connection dropped", {"2": "cut off"}
+    )
+    edited = "<!-- page 1 -->\n\n# Set-up\n\n<!-- page 2 -->\n"
+
+    await update_markdown(db_session, rulebook, edited)
+
+    await db_session.refresh(rulebook)
+    assert (rulebook.markdown, rulebook.status, rulebook.error, rulebook.page_errors) == (
+        edited,
+        RulebookStatus.INCOMPLETE,
+        "the connection dropped",
+        {"2": "cut off"},
+    )
+    assert await chunk_count(db_session, rulebook) == 0
 
 
 @pytest.mark.parametrize("status", [RulebookStatus.UPLOADED, RulebookStatus.PROCESSING])
@@ -421,81 +499,29 @@ async def start_ingestion_elsewhere(session: AsyncSession, rulebook: Rulebook) -
     )
 
 
+@pytest.mark.parametrize(
+    "edited",
+    [TWO_PAGES.replace("Setup", "Set-up"), "<!-- page 1 -->\n\n# Set-up\n\n<!-- page 2 -->\n"],
+    ids=["every page", "page 2 left empty"],
+)
 async def test_update_markdown_rejects_a_rulebook_queued_after_it_was_loaded(
-    db_session: AsyncSession, tmp_path: Path
+    db_session: AsyncSession, tmp_path: Path, edited: str
 ) -> None:
     rulebook = await add_parsed_rulebook(db_session, tmp_path)
     await start_ingestion_elsewhere(db_session, rulebook)
 
     with pytest.raises(RulebookQueuedError, match="already queued or being ingested"):
-        await update_markdown(db_session, rulebook, TWO_PAGES.replace("Setup", "Set-up"))
+        await update_markdown(db_session, rulebook, edited)
 
     await db_session.refresh(rulebook)
     assert (rulebook.markdown, rulebook.status) == (TWO_PAGES, RulebookStatus.PROCESSING)
-
-
-@pytest.mark.parametrize("stored", [None, FIRST_PAGE], ids=["none", "page 1 of 2"])
-async def test_update_markdown_takes_the_pages_a_failed_parse_did_not_reach_typed_in(
-    db_session: AsyncSession, tmp_path: Path, stored: str | None
-) -> None:
-    rulebook = await add_parsed_rulebook(db_session, tmp_path, stored, RulebookStatus.FAILED)
-
-    await update_markdown(db_session, rulebook, TWO_PAGES)
-
-    await db_session.refresh(rulebook)
-    assert (rulebook.markdown, rulebook.status) == (TWO_PAGES, RulebookStatus.UPLOADED)
-
-
-@pytest.mark.parametrize(
-    ("stored", "edited", "kept"),
-    [
-        (
-            FIRST_PAGE,
-            "<!-- page 1 -->\n\n# Set-up\n\n<!-- page 2 -->\n",
-            "<!-- page 1 -->\n\n# Set-up\n",
-        ),
-        (None, "<!-- page 1 -->\n\n<!-- page 2 -->\n", None),
-    ],
-    ids=["page 1 corrected", "nothing typed in"],
-)
-async def test_update_markdown_keeps_a_failed_rulebook_failed_with_its_unread_pages_left_to_read(
-    db_session: AsyncSession, tmp_path: Path, stored: str | None, edited: str, kept: str | None
-) -> None:
-    # Saving is free: the model reads the empty pages at the end when Retry asks for them.
-    rulebook = await add_parsed_rulebook(
-        db_session, tmp_path, stored, RulebookStatus.FAILED, "page 2 couldn't be read"
-    )
-
-    await update_markdown(db_session, rulebook, edited)
-
-    await db_session.refresh(rulebook)
-    assert (rulebook.markdown, rulebook.status, rulebook.error) == (
-        kept,
-        RulebookStatus.FAILED,
-        "page 2 couldn't be read",
-    )
-    assert first_unread_page(rulebook) == (2 if kept else 1)
-
-
-async def test_update_markdown_rejects_unread_pages_left_to_read_once_queued_after_loading(
-    db_session: AsyncSession, tmp_path: Path
-) -> None:
-    rulebook = await add_parsed_rulebook(db_session, tmp_path, FIRST_PAGE, RulebookStatus.FAILED)
-    await start_ingestion_elsewhere(db_session, rulebook)
-
-    with pytest.raises(RulebookQueuedError, match="already queued or being ingested"):
-        await update_markdown(
-            db_session, rulebook, "<!-- page 1 -->\n\n# Set-up\n\n<!-- page 2 -->\n"
-        )
-
-    await db_session.refresh(rulebook)
-    assert (rulebook.markdown, rulebook.status) == (FIRST_PAGE, RulebookStatus.PROCESSING)
+    assert await chunk_count(db_session, rulebook) == 1
 
 
 @pytest.mark.parametrize(
     "edited",
     [
-        FIRST_PAGE,
+        "<!-- page 1 -->\n\n# Setup\n",
         "<!-- page 2 -->\n\n# Scoring\n\n<!-- page 1 -->\n\n# Setup\n",
         "# Setup\n\n# Scoring\n",
         "<!-- page 1 -->\n\n# Setup\n\nRoll. <!-- page 2 -->\n\n# Scoring\n",
@@ -526,33 +552,44 @@ async def test_update_markdown_rejects_markdown_without_each_page_line_in_order(
     assert (rulebook.markdown, rulebook.status) == (TWO_PAGES, RulebookStatus.READY)
 
 
-@pytest.mark.parametrize("stored", [TWO_PAGES, FIRST_PAGE], ids=["every page", "page 1 of 2"])
-async def test_queue_ingestion_keeps_the_markdown_to_reuse_or_finish(
-    db_session: AsyncSession, tmp_path: Path, stored: str
+@pytest.mark.parametrize(
+    ("stored", "status"),
+    [(TWO_PAGES, RulebookStatus.FAILED), (PAGE_2_UNREAD, RulebookStatus.INCOMPLETE)],
+    ids=["failed to index", "page 2 unread"],
+)
+async def test_queue_ingestion_keeps_the_markdown_and_page_errors_to_reuse(
+    db_session: AsyncSession, tmp_path: Path, stored: str, status: RulebookStatus
 ) -> None:
     rulebook = await add_parsed_rulebook(
-        db_session, tmp_path, stored, RulebookStatus.FAILED, "the connection dropped"
+        db_session, tmp_path, stored, status, "the connection dropped", {"2": "cut off"}
     )
 
     await queue_ingestion(db_session, rulebook, reparse=False)
 
     await db_session.refresh(rulebook)
-    assert (rulebook.markdown, rulebook.status, rulebook.error) == (
+    assert (rulebook.markdown, rulebook.status, rulebook.error, rulebook.page_errors) == (
         stored,
         RulebookStatus.UPLOADED,
         None,
+        {"2": "cut off"},
     )
+    assert await chunk_count(db_session, rulebook) == 1
 
 
-async def test_queue_ingestion_with_reparse_drops_the_markdown(
+async def test_queue_ingestion_with_reparse_clears_the_text_page_errors_and_chunks(
     db_session: AsyncSession, tmp_path: Path
 ) -> None:
-    rulebook = await add_parsed_rulebook(db_session, tmp_path)
+    rulebook = await add_parsed_rulebook(db_session, tmp_path, page_errors={"2": "cut off"})
 
     await queue_ingestion(db_session, rulebook, reparse=True)
 
     await db_session.refresh(rulebook)
-    assert (rulebook.markdown, rulebook.status) == (None, RulebookStatus.UPLOADED)
+    assert (rulebook.markdown, rulebook.status, rulebook.page_errors) == (
+        NO_PAGE_READ,
+        RulebookStatus.UPLOADED,
+        {},
+    )
+    assert await chunk_count(db_session, rulebook) == 0
 
 
 @pytest.mark.parametrize("status", [RulebookStatus.UPLOADED, RulebookStatus.PROCESSING])
@@ -578,3 +615,4 @@ async def test_queue_ingestion_rejects_a_rulebook_queued_after_it_was_loaded(
 
     await db_session.refresh(rulebook)
     assert (rulebook.markdown, rulebook.status) == (TWO_PAGES, RulebookStatus.PROCESSING)
+    assert await chunk_count(db_session, rulebook) == 1

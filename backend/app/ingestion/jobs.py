@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.db.models import Rulebook, RulebookStatus
 from app.ingestion.embedder import LazyEmbedder
 from app.ingestion.parsers import RulebookParser
-from app.ingestion.pipeline import ingest_rulebook, mark_failed
+from app.ingestion.pipeline import ingest_rulebook, mark_stopped
 
 logger = logging.getLogger(__name__)
 
@@ -65,7 +65,7 @@ class IngestionWorker:
             try:
                 await asyncio.to_thread(self._embedder.load)
             except Exception as error:
-                await mark_failed(session, rulebook_id, error)
+                await mark_stopped(session, rulebook_id, error)
                 raise
             await ingest_rulebook(
                 session, rulebook_id, self._upload_dir, self._parser, self._embedder

@@ -51,6 +51,7 @@ from app.evaluation.text_overlap import (
 )
 from app.evaluation.usage import UsageMeter
 from app.ingestion.embedder import BgeEmbedder, Embedder, LazyEmbedder
+from app.ingestion.markdown_elements import unread_pages
 from app.ingestion.parsers import LlmParser, RulebookParser
 from app.ingestion.pipeline import ingest_rulebook
 from app.llm.base import create_llm_provider
@@ -68,9 +69,10 @@ async def reindex(
     game_id: int | None = None,
     reparse: bool = False,
 ) -> int:
-    """Ingest the stored rulebooks again, one at a time; return how many failed.
+    """Ingest the stored rulebooks again, one at a time; return how many didn't end ready.
 
-    With `reparse`, stored Markdown is ignored, so the parser reads every page again.
+    With `reparse`, each one's text, page errors and chunks are cleared first, so the parser
+    reads every page again.
     """
     query = select(Rulebook.id).order_by(Rulebook.id)
     if game_id is not None:
@@ -87,7 +89,11 @@ async def reindex(
             row = (
                 await session.execute(
                     select(
-                        Rulebook.filename, Rulebook.status, Rulebook.error, Rulebook.parse_report
+                        Rulebook.filename,
+                        Rulebook.status,
+                        Rulebook.error,
+                        Rulebook.parse_report,
+                        Rulebook.markdown,
                     ).where(Rulebook.id == rulebook_id)
                 )
             ).one_or_none()
@@ -95,19 +101,26 @@ async def reindex(
             print(f"rulebook {rulebook_id}: deleted, skipped")
             skipped += 1
             continue
-        filename, status, error, report = row
+        filename, status, error, report, markdown = row
         if status == RulebookStatus.READY:
             assert report is not None
             print(f"rulebook {rulebook_id} ({filename}): ready, {report['chunk_count']} chunks")
+            continue
+        failed += 1
+        if status == RulebookStatus.INCOMPLETE:
+            unread = unread_pages(markdown) if markdown is not None else []
+            pages = ", ".join(map(str, unread)) or "all"
+            print(f"rulebook {rulebook_id} ({filename}): incomplete, pages not read: {pages}")
+            if error is not None:
+                print(f"  the parse stopped: {error}")
         else:
-            failed += 1
             print(f"rulebook {rulebook_id} ({filename}): failed: {error}")
 
-    print(f"reindexed {len(ids) - skipped} rulebooks, {failed} failed")
+    print(f"reindexed {len(ids) - skipped} rulebooks, {failed} not ready")
     return failed
 
 
-_REPARSE_HELP = "ignore stored Markdown, so the model reads every page again (and is paid)"
+_REPARSE_HELP = "clear the stored Markdown, so the model reads every page again (and is paid)"
 
 
 def _parser() -> argparse.ArgumentParser:

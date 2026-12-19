@@ -29,13 +29,16 @@ from app.retrieval.reranker import Reranker
 
 
 class SavedMarkdown:
-    """A parser's `save`, recording each copy of the Markdown it's given, in order."""
+    """A parser's `save`, recording each copy of the Markdown and of the page errors it's given,
+    in order."""
 
     def __init__(self) -> None:
         self.copies: list[str] = []
+        self.errors: list[dict[int, str]] = []
 
-    async def __call__(self, markdown: str) -> None:
+    async def __call__(self, markdown: str, page_errors: dict[int, str]) -> None:
         self.copies.append(markdown)
+        self.errors.append(dict(page_errors))
 
 
 class FailingParser:
@@ -45,7 +48,12 @@ class FailingParser:
         self._error = error
 
     async def parse(
-        self, path: Path, page_count: int, markdown: str | None, save: SaveMarkdown
+        self,
+        path: Path,
+        page_count: int,
+        markdown: str | None,
+        page_errors: dict[int, str],
+        save: SaveMarkdown,
     ) -> list[Element]:
         raise self._error
 
@@ -65,12 +73,17 @@ class DeletingParser:
         self._parser = parser
 
     async def parse(
-        self, path: Path, page_count: int, markdown: str | None, save: SaveMarkdown
+        self,
+        path: Path,
+        page_count: int,
+        markdown: str | None,
+        page_errors: dict[int, str],
+        save: SaveMarkdown,
     ) -> list[Element]:
         async with self._sessionmaker() as session:
             await session.execute(delete(Rulebook).where(Rulebook.id == self._rulebook_id))
             await session.commit()
-        return await self._parser.parse(path, page_count, markdown, save)
+        return await self._parser.parse(path, page_count, markdown, page_errors, save)
 
 
 def make_pdf(pages: int, **save_options: object) -> bytes:

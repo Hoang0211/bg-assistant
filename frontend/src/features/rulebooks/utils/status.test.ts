@@ -5,6 +5,7 @@ import {
   INGEST_POLL_MS,
   isIngesting,
   pollWhileIngesting,
+  unreadPagesWarning,
 } from "@/features/rulebooks/utils/status";
 import { rulebooks } from "@/mocks/fixtures";
 
@@ -17,6 +18,7 @@ describe("isIngesting", () => {
     ["uploaded", true],
     ["processing", true],
     ["ready", false],
+    ["incomplete", false],
     ["failed", false],
   ] as const)("says a rulebook %s is being ingested: %s", (status, expected) => {
     expect(isIngesting(rulebook({ status }))).toBe(expected);
@@ -34,8 +36,14 @@ describe("pollWhileIngesting", () => {
     );
   });
 
-  it("stops once every rulebook is ready or failed", () => {
-    expect(poll([rulebook({ status: "ready" }), rulebook({ status: "failed" })])).toBe(false);
+  it("stops once no rulebook is being ingested", () => {
+    expect(
+      poll([
+        rulebook({ status: "ready" }),
+        rulebook({ status: "incomplete" }),
+        rulebook({ status: "failed" }),
+      ]),
+    ).toBe(false);
   });
 
   it("doesn't ask again before the list has loaded, or for an empty one", () => {
@@ -66,4 +74,28 @@ describe("emptyPagesWarning", () => {
   it("gives nothing for a rulebook without a parse report yet", () => {
     expect(emptyPagesWarning(rulebook({ parse_report: null }))).toBeNull();
   });
+});
+
+describe("unreadPagesWarning", () => {
+  it.each([
+    [3, 8, "3 of 8 pages aren't read yet, so it can't be searched."],
+    [1, 8, "1 of 8 pages isn't read yet, so it can't be searched."],
+    [1, 1, "1 of 1 page isn't read yet, so it can't be searched."],
+  ])("counts %i unread of %i pages", (count, pageCount, expected) => {
+    const incomplete = rulebook({
+      status: "incomplete",
+      page_count: pageCount,
+      unread_page_count: count,
+    });
+
+    expect(unreadPagesWarning(incomplete)).toBe(expected);
+  });
+
+  it.each(["uploaded", "processing", "ready", "failed"] as const)(
+    "gives nothing for a rulebook %s",
+    (status) => {
+      // Pages left by Parse again, while the model reads them.
+      expect(unreadPagesWarning(rulebook({ status, unread_page_count: 3 }))).toBeNull();
+    },
+  );
 });

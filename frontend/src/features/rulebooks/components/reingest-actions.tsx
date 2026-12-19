@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { replaceInRulebookLists } from "@/features/rulebooks/api/queries";
+import { pageCountText } from "@/features/rulebooks/utils/pages";
 import { isIngesting } from "@/features/rulebooks/utils/status";
 
 /**
@@ -47,7 +48,8 @@ function pagesText(count: number) {
 
 /**
  * Parse again's button and its confirmation, which says the model reads every page again, for
- * credit, and that the text it has now, edits included, is replaced.
+ * credit, that the text it has now, edits included, is replaced, and that search stops until
+ * then.
  */
 function ParseAgainDialog({ rulebook }: { rulebook: RulebookRead }) {
   const [open, setOpen] = useState(false);
@@ -73,7 +75,8 @@ function ParseAgainDialog({ rulebook }: { rulebook: RulebookRead }) {
           <AlertDialogTitle>Parse {rulebook.filename} again?</AlertDialogTitle>
           <AlertDialogDescription>
             The model reads {pagesText(rulebook.page_count)} again, which uses OpenAI credit. The
-            text it has now, with any edits to it, is replaced.
+            text it has now, with any edits to it, is replaced, and the rulebook can&apos;t be
+            searched until every page is read.
           </AlertDialogDescription>
         </AlertDialogHeader>
         {parse.isError && (
@@ -93,9 +96,9 @@ function ParseAgainDialog({ rulebook }: { rulebook: RulebookRead }) {
 }
 
 /**
- * Ways to ingest a rulebook again, for one that isn't being ingested. A failed one can Retry,
- * which keeps the pages already parsed and reads only the rest. A ready or failed one can Parse
- * again, which reads every page.
+ * Ways to ingest a rulebook again, for one that isn't being ingested. An incomplete one can Retry,
+ * which has the model read only its unread pages, and a failed one too, which indexes its text
+ * again with no model call. Any can Parse again, which reads every page.
  */
 export function ReingestActions({ rulebook }: { rulebook: RulebookRead }) {
   const retry = useIngest(rulebook);
@@ -106,10 +109,14 @@ export function ReingestActions({ rulebook }: { rulebook: RulebookRead }) {
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap gap-2">
-        {rulebook.status === "failed" && (
+        {(rulebook.status === "incomplete" || rulebook.status === "failed") && (
           <Button size="sm" disabled={retry.isPending} onClick={() => retry.mutate(false)}>
             <RotateCcw aria-hidden="true" />
-            {retry.isPending ? "Retrying…" : "Retry"}
+            {retry.isPending
+              ? "Retrying…"
+              : rulebook.status === "incomplete"
+                ? `Retry: read ${pageCountText(rulebook.unread_page_count)}`
+                : "Retry"}
           </Button>
         )}
         <ParseAgainDialog rulebook={rulebook} />

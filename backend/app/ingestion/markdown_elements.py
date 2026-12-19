@@ -6,6 +6,8 @@ from app.ingestion.chunker import join_page_breaks
 from app.ingestion.elements import PATH_SEPARATOR, Element, ElementKind
 
 _PAGE_MARKER = re.compile(r"<!-- page (\d+) -->")
+# Under a page's line, marks it as read and blank, so it isn't taken for a page still to read.
+BLANK_PAGE = "<!-- blank -->"
 _HEADING = re.compile(r"(#{1,6}) +(.+)")
 _LIST_ITEM = re.compile(r"(?:[-*+]|\d+[.)]) ")
 # A line that's all bold: the parser writes captions and box titles this way.
@@ -22,10 +24,22 @@ def _page_number(line: str) -> int | None:
     return int(marker[1]) if marker else None
 
 
+def _is_blank_mark(line: str) -> bool:
+    # Only a line that's just the mark, as for a page line, so the reader and the page states agree.
+    return line.rstrip() == BLANK_PAGE
+
+
+def without_blank_marks(text: str) -> str:
+    """The text without its `<!-- blank -->` lines, which are a page's state, not its text."""
+    return "".join(line for line in text.splitlines(keepends=True) if not _is_blank_mark(line))
+
+
 def _blocks(markdown: str) -> list[str]:
     blocks: list[str] = []
     current: list[str] = []
-    for line in markdown.splitlines():
+    for raw_line in markdown.splitlines():
+        # The blank mark holds no text: it separates blocks as an empty line does.
+        line = "" if _is_blank_mark(raw_line) else raw_line
         if line.strip() and not _HEADING.fullmatch(line) and _page_number(line) is None:
             # Table rows and other lines never share a block, even with no blank line between
             # them, so a caption written right above a table stays a block of its own.
@@ -127,52 +141,37 @@ def pages_from_start(markdown: str) -> int:
 
 
 def has_every_page(markdown: str, page_count: int) -> bool:
-    """Whether the Markdown is a whole rulebook: page markers exactly 1 to `page_count`, in order.
-
-    A parse stopped partway leaves a copy without its last pages, to resume from or finish by hand.
-    """
+    """Whether the Markdown has a line for each of the rulebook's pages: page markers exactly 1 to
+    `page_count`, in order. Pages can still be empty, that is unread (see `unread_pages`)."""
     return pages_from_start(markdown) == page_count
 
 
-def with_page(markdown: str, page: int, text: str) -> str:
-    """The Markdown with one more page after it: its `<!-- page N -->` line, then its text."""
-    page_markdown = f"<!-- page {page} -->\n\n{text}" if text else f"<!-- page {page} -->"
-    return f"{markdown.rstrip()}\n\n{page_markdown}\n" if markdown else f"{page_markdown}\n"
+def empty_pages(page_count: int) -> str:
+    """Markdown with each page's `<!-- page N -->` line and nothing under it: every page unread."""
+    return "\n\n".join(f"<!-- page {page} -->" for page in range(1, page_count + 1)) + "\n"
 
 
-def resume_point(stored: str | None, page_count: int) -> tuple[str, int]:
-    """The part of a stored copy a parse goes on from, and how many pages it has.
-
-    A copy whose page markers aren't 1, 2, ... in order, or that has more pages than the PDF,
-    isn't trusted: nothing of it is kept, and the parse starts again from page 1.
-    """
-    done = pages_from_start(stored) if stored else 0
-    if not stored or not 0 < done <= page_count:
-        return "", 0
-    return stored, done
+def unread_pages(markdown: str) -> list[int]:
+    """The pages with nothing under their line, in order: no text, and no `<!-- blank -->` line
+    marking them read and blank. A parse reads these, and a rulebook with any isn't searched."""
+    return [page for page, text in split_pages(markdown).items() if not text.strip()]
 
 
-def with_every_page(stored: str | None, page_count: int) -> str:
-    """A parse's copy with an empty `<!-- page N -->` line for each page it didn't reach, after
-    the pages it would resume from, so the rest can be typed in."""
-    markdown, done = resume_point(stored, page_count)
-    for page in range(done + 1, page_count + 1):
-        markdown = with_page(markdown, page, "")
-    return markdown
+def is_whole(markdown: str | None, page_count: int) -> bool:
+    """Whether the Markdown has a line for each page and every page read, so it can be searched."""
+    return (
+        markdown is not None and has_every_page(markdown, page_count) and not unread_pages(markdown)
+    )
 
 
-def without_unread_end(markdown: str, first_unread: int) -> str:
-    """The Markdown cut before its empty pages at the end, from `first_unread` on: the pages no
-    parse has read are kept for one to read, unless text was typed under them. Pages before
-    `first_unread` were read, so they stay even when empty."""
-    pages = split_pages(markdown)
-    typed = [page for page, text in pages.items() if page >= first_unread and text.strip()]
-    last = max([first_unread - 1, *typed])
-    if last + 1 not in pages:
-        return markdown
-    kept: list[str] = []
-    for line in markdown.splitlines(keepends=True):
-        if _page_number(line) == last + 1:
-            break
-        kept.append(line)
-    return f"{''.join(kept).rstrip()}\n" if last else ""
+def with_page_text(markdown: str, page: int, text: str) -> str:
+    """The Markdown with `text` under page `page`'s line, in place of what was there; the other
+    pages are kept as they are. The Markdown must have that page's line."""
+    lines = markdown.splitlines(keepends=True)
+    start = [_page_number(line) for line in lines].index(page)
+    end = start + 1
+    while end < len(lines) and _page_number(lines[end]) is None:
+        end += 1
+    page_lines = [lines[start].rstrip("\r\n") + "\n", "\n", text.strip("\n") + "\n"]
+    after = ["\n", *lines[end:]] if end < len(lines) else []
+    return "".join([*lines[:start], *page_lines, *after])

@@ -6,18 +6,31 @@ from typing import Protocol
 from app.config import Settings
 from app.ingestion.elements import Element
 from app.ingestion.llm_parser import SaveMarkdown, parse_pdf_to_markdown
-from app.ingestion.markdown_elements import has_every_page, markdown_to_elements
+from app.ingestion.markdown_elements import is_whole, markdown_to_elements, unread_pages
 from app.llm.base import LLMProvider, create_llm_provider
+
+
+class UnreadPagesError(Exception):
+    """Raised when a parse ends with pages still unread; why each failed is saved with them."""
+
+    def __init__(self, pages: list[int]) -> None:
+        super().__init__(f"pages {pages} couldn't be read")
+        self.pages = pages
 
 
 class RulebookParser(Protocol):
     async def parse(
-        self, path: Path, page_count: int, markdown: str | None, save: SaveMarkdown
+        self,
+        path: Path,
+        page_count: int,
+        markdown: str | None,
+        page_errors: dict[int, str],
+        save: SaveMarkdown,
     ) -> list[Element]:
-        """Parse a rulebook PDF into elements.
+        """Parse a rulebook PDF into elements, or raise if any page is left unread.
 
-        `markdown` is the copy stored with the rulebook, if any; `save` stores any Markdown the
-        parse writes.
+        `markdown` and `page_errors` are what's stored with the rulebook; `save` stores the
+        Markdown and the page errors as the parse writes them.
         """
         ...
 
@@ -34,17 +47,22 @@ class FakeParser:
         self.calls: list[tuple[Path, str | None]] = []  # the path and the stored Markdown
 
     async def parse(
-        self, path: Path, page_count: int, markdown: str | None, save: SaveMarkdown
+        self,
+        path: Path,
+        page_count: int,
+        markdown: str | None,
+        page_errors: dict[int, str],
+        save: SaveMarkdown,
     ) -> list[Element]:
         self.calls.append((path, markdown))
         if self._new_markdown is not None:
-            await save(self._new_markdown)
+            await save(self._new_markdown, {})
         return self._elements
 
 
 class LlmParser:
-    """A vision model that writes each page as Markdown; a stored copy with every page is reused
-    for free, and one from a parse stopped partway is finished from its first missing page.
+    """A vision model that writes each page as Markdown; a stored copy with every page read is
+    reused for free, and only the pages it has unread are sent to the model.
 
     Without a provider, it creates one on the first parse that calls the model, so the app
     starts without an API key, and only a rulebook that needs the model fails without one.
@@ -55,16 +73,23 @@ class LlmParser:
         self._llm = llm
 
     async def parse(
-        self, path: Path, page_count: int, markdown: str | None, save: SaveMarkdown
+        self,
+        path: Path,
+        page_count: int,
+        markdown: str | None,
+        page_errors: dict[int, str],
+        save: SaveMarkdown,
     ) -> list[Element]:
-        if markdown is not None and has_every_page(markdown, page_count):
+        if markdown is not None and is_whole(markdown, page_count):
             return markdown_to_elements(markdown)
 
         if self._llm is None:
             self._llm = create_llm_provider(self._settings)
         new_markdown = await parse_pdf_to_markdown(
-            path, page_count, self._llm, self._settings, save, stored=markdown
+            path, page_count, self._llm, self._settings, save, markdown, page_errors
         )
+        if unread := unread_pages(new_markdown):
+            raise UnreadPagesError(unread)
         return markdown_to_elements(new_markdown)
 
     async def aclose(self) -> None:

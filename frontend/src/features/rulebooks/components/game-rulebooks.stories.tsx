@@ -30,11 +30,11 @@ export const ParsingAndReady: Story = {
   },
 };
 
-/** A rulebook whose ingest failed and one waiting for its turn. */
-export const FailedAndWaiting: Story = {
+/** An incomplete rulebook and one waiting for its turn. */
+export const IncompleteAndWaiting: Story = {
   args: { gameId: AZUL },
   async play({ canvas }) {
-    await expect(await canvas.findByText("Failed")).toBeInTheDocument();
+    await expect(await canvas.findByText("Incomplete")).toBeInTheDocument();
   },
 };
 

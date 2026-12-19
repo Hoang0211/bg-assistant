@@ -23,8 +23,10 @@ class RulebookRead(BaseModel):
     filename: str
     page_count: int
     status: RulebookStatus
-    error: str | None
+    error: str | None  # why the last ingestion stopped, unless only pages were left unread
     parse_report: ParseReportRead | None  # set once the rulebook is ready
+    # The pages still unread, so not yet searched; 0 before the first parse.
+    unread_page_count: int
     created_at: datetime
     updated_at: datetime
 
@@ -46,17 +48,22 @@ class RulebookUpdate(BaseModel):
         return self
 
 
-class RulebookMarkdown(BaseModel):
-    """A rulebook's Markdown, with a `<!-- page N -->` line before each page.
+class UnreadPage(BaseModel):
+    """A page with nothing under its line yet, for Retry to read or to be typed in."""
 
-    Null while a parse is still to come. A failed rulebook whose parse never finished has the
-    pages it has, and an empty line for each page left, to type in or have Retry read.
+    page: int
+    reason: str | None  # why the last try at reading it failed; null if it wasn't tried
+
+
+class RulebookMarkdown(BaseModel):
+    """A rulebook's Markdown, with a `<!-- page N -->` line before each page, and under it the
+    page's text, `<!-- blank -->` for a blank page, or nothing for a page still unread.
+
+    Null while the first parse is still to come.
     """
 
     markdown: str | None
-    # The first page the parse never read, so `unread_from` to the last are the ones Retry
-    # reads; null when every page was read or the rulebook isn't failed.
-    unread_from: int | None
+    unread_pages: list[UnreadPage]
 
 
 class RulebookMarkdownUpdate(BaseModel):

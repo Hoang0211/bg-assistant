@@ -18,6 +18,7 @@ export type RulebookUpdate = Schemas["RulebookUpdate"];
 export type RulebookMarkdown = Schemas["RulebookMarkdown"];
 export type RulebookMarkdownUpdate = Schemas["RulebookMarkdownUpdate"];
 export type RulebookIngest = Schemas["RulebookIngest"];
+export type UnreadPage = Schemas["UnreadPage"];
 
 export type ConversationRead = Schemas["ConversationRead"];
 export type ConversationCreate = Schemas["ConversationCreate"];

@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Rulebook
-from app.ingestion.markdown_elements import has_every_page, split_pages
+from app.ingestion.markdown_elements import is_whole, split_pages, without_blank_marks
 from app.ingestion.pdf_info import page_texts
 
 # Letters and digits, with an apostrophe inside a word ("player's") kept.
@@ -44,9 +44,10 @@ def _words(text: str) -> Counter[str]:
 
 
 def compare_page(page: int, pdf_text: str, markdown: str) -> PageOverlap:
-    """Compare a page's words, ignoring case and Markdown symbols, which aren't words."""
+    """Compare a page's words, ignoring case, Markdown symbols and the blank page mark, which
+    aren't words."""
     pdf = _words(pdf_text)
-    parsed = _words(markdown)
+    parsed = _words(without_blank_marks(markdown))
     return PageOverlap(page, pdf.total(), missing=pdf - parsed, added=parsed - pdf)
 
 
@@ -70,7 +71,7 @@ async def rulebook_overlaps(
 ) -> list[RulebookOverlap]:
     """Compare every rulebook's stored Markdown with its PDF.
 
-    One with no Markdown has kept nothing, and so has one whose parse stopped partway, since its
+    One with no Markdown has kept nothing, and so has one with a page still unread, since its
     copy isn't the whole rulebook.
     """
     rows = await session.execute(
@@ -79,7 +80,7 @@ async def rulebook_overlaps(
     overlaps: list[RulebookOverlap] = []
     for filename, storage_path, markdown in rows:
         texts = page_texts(rulebooks_dir / storage_path)
-        whole = markdown if markdown and has_every_page(markdown, len(texts)) else ""
+        whole = markdown if markdown is not None and is_whole(markdown, len(texts)) else ""
         pages = compare_rulebook(texts, whole, min_chars)
         overlaps.append(RulebookOverlap(filename, len(texts), pages))
     return overlaps

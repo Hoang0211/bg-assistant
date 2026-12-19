@@ -87,13 +87,12 @@ describe("RulebookDetail", () => {
     expect(screen.getByText("Ready")).toBeInTheDocument();
   });
 
-  it("shows a failed rulebook's reason and its Retry", async () => {
+  it("shows an incomplete rulebook's notes and its Retry", async () => {
     renderPage(AZUL_RULES);
 
-    expect(
-      await screen.findByText("page 3 couldn't be read: the reply was cut off"),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(await screen.findByText("Incomplete")).toBeInTheDocument();
+    expect(screen.getByText("Connection error.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry: read 4 pages" })).toBeInTheDocument();
   });
 
   it("opens the rulebook's file at the first page", async () => {
@@ -117,6 +116,18 @@ describe("RulebookDetail", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Text" }));
 
     expect(screen.getByRole("textbox", { name: "Rulebook text" })).toHaveValue("An edit.");
+  });
+
+  it("opens the PDF tab at an unread page picked in the text", async () => {
+    const replaceState = vi.spyOn(window.history, "replaceState").mockImplementation(() => {});
+    renderPage(AZUL_RULES);
+    fireEvent.click(await screen.findByRole("tab", { name: "Text" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Page 3" }));
+
+    expect(replaceState).toHaveBeenCalledWith(null, "", "?page=3");
+    expect(screen.getByRole("tab", { name: "PDF" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText(/^Viewer: /)).toBeVisible();
   });
 
   it("opens the file at the URL's page", async () => {

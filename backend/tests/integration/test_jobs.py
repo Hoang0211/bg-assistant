@@ -64,7 +64,7 @@ async def test_worker_requeues_only_unfinished_rulebooks(
     assert [path.name for path, _ in parser.calls] == ["uploaded.pdf", "processing.pdf"]
 
 
-async def test_worker_fails_a_rulebook_before_its_parse_when_the_model_cant_load(
+async def test_worker_stops_a_rulebook_before_its_parse_when_the_model_cant_load(
     db_session: AsyncSession, sessionmaker: async_sessionmaker[AsyncSession], tmp_path: Path
 ) -> None:
     first = await _add_rulebook(db_session, tmp_path, "first.pdf", RulebookStatus.UPLOADED)
@@ -84,7 +84,8 @@ async def test_worker_fails_a_rulebook_before_its_parse_when_the_model_cant_load
 
     rows = await db_session.execute(select(Rulebook.status, Rulebook.error).order_by(Rulebook.id))
     assert rows.all() == [
-        (RulebookStatus.FAILED, "model files not found"),
+        # No page read yet, so it's incomplete (see mark_stopped for the rule).
+        (RulebookStatus.INCOMPLETE, "model files not found"),
         (RulebookStatus.READY, None),
     ]
     # The first rulebook's pages were never sent to the parser, and the worker went on.

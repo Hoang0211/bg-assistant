@@ -39,6 +39,7 @@ class RulebookState(StrEnum):
 
     SEARCHABLE = "searchable"
     PROCESSING = "still being processed"
+    INCOMPLETE = "not fully read"
     FAILED = "failed to process"
     NONE = "no searchable rulebook"
 
@@ -63,7 +64,7 @@ async def _rulebook_states(session: AsyncSession, game_ids: list[int]) -> dict[i
     """Each game's state, from its chunks and its rulebooks' statuses.
 
     Chunks decide "searchable", not the status: a rulebook being reindexed, or whose reindex
-    failed, keeps its old chunks, and they're still searched.
+    failed, keeps its old chunks, and they're still searched. An incomplete rulebook has none.
     """
     searchable = set(
         await session.scalars(select(Chunk.game_id).where(Chunk.game_id.in_(game_ids)).distinct())
@@ -80,6 +81,8 @@ async def _rulebook_states(session: AsyncSession, game_ids: list[int]) -> dict[i
             return RulebookState.SEARCHABLE
         if statuses[game_id] & {RulebookStatus.UPLOADED, RulebookStatus.PROCESSING}:
             return RulebookState.PROCESSING
+        if RulebookStatus.INCOMPLETE in statuses[game_id]:
+            return RulebookState.INCOMPLETE
         if RulebookStatus.FAILED in statuses[game_id]:
             return RulebookState.FAILED
         return RulebookState.NONE

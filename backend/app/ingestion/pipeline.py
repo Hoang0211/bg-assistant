@@ -13,7 +13,8 @@ from app.db.models import Chunk, Rulebook, RulebookStatus
 from app.ingestion.chunker import ChunkLimits, TextChunk, chunk_elements
 from app.ingestion.elements import Element
 from app.ingestion.embedder import Embedder
-from app.ingestion.parsers import RulebookParser
+from app.ingestion.markdown_elements import empty_pages, is_whole
+from app.ingestion.parsers import RulebookParser, UnreadPagesError
 from app.ingestion.quality import build_report
 
 logger = logging.getLogger(__name__)
@@ -35,11 +36,30 @@ def _chunk_and_embed(
     return chunks, vectors
 
 
-async def mark_failed(session: AsyncSession, rulebook_id: int, error: Exception) -> None:
+async def mark_stopped(session: AsyncSession, rulebook_id: int, error: Exception) -> None:
+    """Mark a rulebook whose ingestion stopped with `error`: incomplete while pages are unread,
+    with no chunks, since only a whole text is searched; failed when only indexing failed.
+
+    The error is kept to show, unless it only says pages are unread: each page's own reason is
+    with it already.
+    """
+    row = (
+        await session.execute(
+            select(Rulebook.markdown, Rulebook.page_count).where(Rulebook.id == rulebook_id)
+        )
+    ).first()
+    if row is None:
+        return
+    whole = is_whole(row.markdown, row.page_count)
+    if not whole:
+        await session.execute(delete(Chunk).where(Chunk.rulebook_id == rulebook_id))
     await session.execute(
         update(Rulebook)
         .where(Rulebook.id == rulebook_id)
-        .values(status=RulebookStatus.FAILED, error=str(error))
+        .values(
+            status=RulebookStatus.FAILED if whole else RulebookStatus.INCOMPLETE,
+            error=None if isinstance(error, UnreadPagesError) else str(error),
+        )
     )
     await session.commit()
 
@@ -48,13 +68,18 @@ class _RulebookDeletedError(Exception):
     """The rulebook was deleted while it was ingested, so the rest of the job is skipped."""
 
 
-async def _save_markdown(session: AsyncSession, rulebook_id: int, markdown: str) -> None:
+async def _save_markdown(
+    session: AsyncSession, rulebook_id: int, markdown: str, page_errors: dict[int, str]
+) -> None:
     # An UPDATE, not the loaded rulebook, so a deleted rulebook matches no row instead of
     # failing the commit; the parse then stops, so no more pages are paid for.
     saved = await session.scalar(
         update(Rulebook)
         .where(Rulebook.id == rulebook_id)
-        .values(markdown=markdown)
+        .values(
+            markdown=markdown,
+            page_errors={str(page): reason for page, reason in page_errors.items()},
+        )
         .returning(Rulebook.id)
     )
     await session.commit()
@@ -70,12 +95,13 @@ async def ingest_rulebook(
     embedder: Embedder,
     reparse: bool = False,
 ) -> None:
-    """Parse, chunk and embed a rulebook, replacing its chunks; any error marks it as failed.
+    """Parse, chunk and embed a rulebook, replacing its chunks; an error marks it as stopped
+    (see `mark_stopped`).
 
     Markdown the parser writes is stored in its own commit each time it saves, so a later failure
     doesn't lose what it cost; a parse that saves none leaves the stored copy as it is. A
     rulebook deleted meanwhile stops the parse at its next save and is skipped. With `reparse`,
-    the parser isn't given the stored copy, so it reads the pages again.
+    its text, page errors and chunks are cleared first, so every page is read again.
     """
     rulebook = await session.get(Rulebook, rulebook_id)
     if rulebook is None:
@@ -91,13 +117,18 @@ async def ingest_rulebook(
     start = time.perf_counter()
     rulebook.status = RulebookStatus.PROCESSING
     rulebook.error = None
+    if reparse:
+        rulebook.markdown = empty_pages(rulebook.page_count)
+        rulebook.page_errors = {}
+        await session.execute(delete(Chunk).where(Chunk.rulebook_id == rulebook_id))
     await session.commit()
 
     try:
         elements = await parser.parse(
             upload_dir / rulebook.storage_path,
             rulebook.page_count,
-            None if reparse else rulebook.markdown,
+            rulebook.markdown,
+            {int(page): reason for page, reason in rulebook.page_errors.items()},
             partial(_save_markdown, session, rulebook_id),
         )
 
@@ -139,8 +170,11 @@ async def ingest_rulebook(
         await session.rollback()
         logger.info("rulebook %d was deleted while it was ingested", rulebook_id)
     except Exception as error:
-        logger.exception("ingesting rulebook %d failed", rulebook_id)
+        if isinstance(error, UnreadPagesError):
+            logger.info("rulebook %d is incomplete: %s", rulebook_id, error)
+        else:
+            logger.exception("ingesting rulebook %d failed", rulebook_id)
         # After a rollback the loaded rulebook is expired, and reading it would need a lazy
         # load, so the failure is saved with an UPDATE instead.
         await session.rollback()
-        await mark_failed(session, rulebook_id, error)
+        await mark_stopped(session, rulebook_id, error)

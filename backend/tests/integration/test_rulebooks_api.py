@@ -280,6 +280,7 @@ async def test_delete_rulebook_returns_404_for_an_unknown_id(api_client: AsyncCl
 
 
 TWO_PAGES = "<!-- page 1 -->\n\n# Setup\n\n<!-- page 2 -->\n\n# Scoring\n"
+PAGE_2_UNREAD = "<!-- page 1 -->\n\n# Setup\n\n<!-- page 2 -->\n"
 
 
 async def add_parsed_rulebook(
@@ -287,16 +288,31 @@ async def add_parsed_rulebook(
     db_session: AsyncSession,
     markdown: str | None = TWO_PAGES,
     status: RulebookStatus = RulebookStatus.READY,
+    page_errors: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """A two-page rulebook whose ingestion ended with this Markdown and status."""
+    """A two-page rulebook whose ingestion ended with this Markdown, status and page errors."""
     game = await post_game(client)
     rulebook = await add_rulebook(client, game["id"], make_pdf(2))
     stored = await db_session.get(Rulebook, rulebook["id"])
     assert stored is not None
     stored.markdown = markdown
     stored.status = status
+    stored.page_errors = page_errors or {}
     await db_session.flush()
     return rulebook
+
+
+async def test_list_game_rulebooks_returns_the_unread_page_count(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    rulebook = await add_parsed_rulebook(
+        api_client, db_session, PAGE_2_UNREAD, RulebookStatus.INCOMPLETE
+    )
+
+    response = await api_client.get(f"/api/games/{rulebook['game_id']}/rulebooks")
+
+    assert response.status_code == 200
+    assert response.json()[0]["unread_page_count"] == 1
 
 
 async def test_get_rulebook_markdown_returns_200_with_the_markdown(
@@ -307,36 +323,34 @@ async def test_get_rulebook_markdown_returns_200_with_the_markdown(
     response = await api_client.get(f"/api/rulebooks/{rulebook['id']}/markdown")
 
     assert response.status_code == 200
-    assert response.json() == {"markdown": TWO_PAGES, "unread_from": None}
+    assert response.json() == {"markdown": TWO_PAGES, "unread_pages": []}
 
 
-async def test_get_rulebook_markdown_returns_a_failed_parse_with_a_line_for_each_page_left(
+async def test_get_rulebook_markdown_returns_the_unread_pages_with_their_reasons(
     api_client: AsyncClient, db_session: AsyncSession
 ) -> None:
     rulebook = await add_parsed_rulebook(
-        api_client, db_session, "<!-- page 1 -->\n\n# Setup\n", RulebookStatus.FAILED
+        api_client, db_session, PAGE_2_UNREAD, RulebookStatus.INCOMPLETE, {"2": "cut off"}
     )
 
     response = await api_client.get(f"/api/rulebooks/{rulebook['id']}/markdown")
 
     assert response.status_code == 200
     assert response.json() == {
-        "markdown": "<!-- page 1 -->\n\n# Setup\n\n<!-- page 2 -->\n",
-        "unread_from": 2,
+        "markdown": PAGE_2_UNREAD,
+        "unread_pages": [{"page": 2, "reason": "cut off"}],
     }
 
 
-async def test_get_rulebook_markdown_returns_null_while_a_parse_is_to_come(
+async def test_get_rulebook_markdown_returns_null_while_the_first_parse_is_to_come(
     api_client: AsyncClient, db_session: AsyncSession
 ) -> None:
-    rulebook = await add_parsed_rulebook(
-        api_client, db_session, "<!-- page 1 -->\n\n# Setup\n", RulebookStatus.PROCESSING
-    )
+    rulebook = await add_parsed_rulebook(api_client, db_session, None, RulebookStatus.UPLOADED)
 
     response = await api_client.get(f"/api/rulebooks/{rulebook['id']}/markdown")
 
     assert response.status_code == 200
-    assert response.json() == {"markdown": None, "unread_from": None}
+    assert response.json() == {"markdown": None, "unread_pages": []}
 
 
 # Past each end of Postgres's `integer` too: an id no row can have.
@@ -369,11 +383,11 @@ async def test_put_rulebook_markdown_returns_200_and_queues_the_rulebook(
     assert stored.json()["markdown"] == edited
 
 
-async def test_put_rulebook_markdown_returns_200_for_a_failed_parse_finished_by_hand(
+async def test_put_rulebook_markdown_returns_200_and_queues_an_incomplete_rulebook_finished_by_hand(
     api_client: AsyncClient, db_session: AsyncSession
 ) -> None:
     rulebook = await add_parsed_rulebook(
-        api_client, db_session, "<!-- page 1 -->\n\n# Setup\n", RulebookStatus.FAILED
+        api_client, db_session, PAGE_2_UNREAD, RulebookStatus.INCOMPLETE
     )
     worker = RecordingWorker()
     app.dependency_overrides[get_ingestion_worker] = lambda: worker
@@ -387,12 +401,10 @@ async def test_put_rulebook_markdown_returns_200_for_a_failed_parse_finished_by_
     assert worker.queued == [rulebook["id"]]
 
 
-async def test_put_rulebook_markdown_returns_200_and_leaves_a_failed_parse_s_unread_pages_to_retry(
+async def test_put_rulebook_markdown_returns_200_and_leaves_an_empty_page_unqueued_for_retry(
     api_client: AsyncClient, db_session: AsyncSession
 ) -> None:
-    rulebook = await add_parsed_rulebook(
-        api_client, db_session, "<!-- page 1 -->\n\n# Setup\n", RulebookStatus.FAILED
-    )
+    rulebook = await add_parsed_rulebook(api_client, db_session)
     worker = RecordingWorker()
     app.dependency_overrides[get_ingestion_worker] = lambda: worker
 
@@ -402,7 +414,7 @@ async def test_put_rulebook_markdown_returns_200_and_leaves_a_failed_parse_s_unr
     )
 
     assert response.status_code == 200
-    assert response.json()["status"] == "failed"
+    assert (response.json()["status"], response.json()["unread_page_count"]) == ("incomplete", 1)
     assert worker.queued == []
 
 
@@ -464,7 +476,7 @@ async def test_post_rulebook_ingest_returns_202_and_queues_the_rulebook_with_its
     assert stored.json()["markdown"] == TWO_PAGES
 
 
-async def test_post_rulebook_ingest_with_reparse_drops_the_markdown(
+async def test_post_rulebook_ingest_with_reparse_leaves_every_page_unread(
     api_client: AsyncClient, db_session: AsyncSession
 ) -> None:
     rulebook = await add_parsed_rulebook(api_client, db_session)
@@ -474,8 +486,9 @@ async def test_post_rulebook_ingest_with_reparse_drops_the_markdown(
     )
 
     assert response.status_code == 202
+    assert response.json()["unread_page_count"] == 2
     stored = await api_client.get(f"/api/rulebooks/{rulebook['id']}/markdown")
-    assert stored.json()["markdown"] is None
+    assert stored.json()["markdown"] == "<!-- page 1 -->\n\n<!-- page 2 -->\n"
 
 
 async def test_post_rulebook_ingest_returns_404_for_an_unknown_id(api_client: AsyncClient) -> None:

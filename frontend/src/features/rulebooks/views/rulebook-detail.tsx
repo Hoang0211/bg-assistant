@@ -40,15 +40,16 @@ function replacePageInUrl(page: number) {
 /**
  * A rulebook's page: its details and status, Rename, Move and Delete, ways to ingest it again,
  * and two tabs: its PDF at the page in the URL's `?page=` (the first if there's none), and its
- * text to correct. The details come
- * from the library's list of rulebooks, which asks again every few seconds while any rulebook is
- * being ingested. Once deleted, it goes to the rulebooks list.
+ * text to correct, whose unread pages open the PDF tab at their page. The details come from the
+ * library's list of rulebooks, which asks again every few seconds while any rulebook is being
+ * ingested. Once deleted, it goes to the rulebooks list.
  */
 export function RulebookDetail({ rulebookId }: { rulebookId: number }) {
   const router = useRouter();
   const page = parsePositiveInt(useSearchParams().get("page")) ?? 1;
   const editing = useRulebookEditing();
   const [leaving, setLeaving] = useState(false);
+  const [tab, setTab] = useState("pdf");
   const rulebooks = useQuery({
     ...allRulebooksQuery(),
     refetchInterval: pollWhileIngesting,
@@ -111,7 +112,7 @@ export function RulebookDetail({ rulebookId }: { rulebookId: number }) {
         <RulebookNotes rulebook={rulebook} />
         <ReingestActions rulebook={rulebook} />
       </div>
-      <Tabs defaultValue="pdf">
+      <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
           <TabsTrigger value="pdf">PDF</TabsTrigger>
           <TabsTrigger value="text">Text</TabsTrigger>
@@ -125,7 +126,13 @@ export function RulebookDetail({ rulebookId }: { rulebookId: number }) {
           />
         </TabsContent>
         <TabsContent value="text" keepMounted>
-          <RulebookText rulebook={rulebook} />
+          <RulebookText
+            rulebook={rulebook}
+            onOpenPage={(opened) => {
+              replacePageInUrl(opened);
+              setTab("pdf");
+            }}
+          />
         </TabsContent>
       </Tabs>
     </article>

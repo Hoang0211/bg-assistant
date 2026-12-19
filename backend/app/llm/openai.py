@@ -22,6 +22,7 @@ from app.llm.base import (
     ImagePart,
     Part,
     ReasoningEffort,
+    RequestRefusedError,
     StructuredCompletion,
     TextHandler,
     Tool,
@@ -152,13 +153,16 @@ class OpenAIProvider:
         max_output_tokens: int,
         reasoning_effort: ReasoningEffort,
     ) -> Completion:
-        response = await self._client.responses.create(
-            model=model,
-            instructions=instructions,
-            input=_input(parts),
-            reasoning={"effort": reasoning_effort},
-            max_output_tokens=max_output_tokens,
-        )
+        try:
+            response = await self._client.responses.create(
+                model=model,
+                instructions=instructions,
+                input=_input(parts),
+                reasoning={"effort": reasoning_effort},
+                max_output_tokens=max_output_tokens,
+            )
+        except BadRequestError as error:
+            raise RequestRefusedError(error.message) from error
         return Completion(
             text=response.output_text,
             complete=response.status == "completed",

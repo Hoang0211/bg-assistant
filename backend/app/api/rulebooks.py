@@ -10,6 +10,7 @@ from app.schemas.rulebooks import (
     RulebookMarkdownUpdate,
     RulebookRead,
     RulebookUpdate,
+    UnreadPage,
 )
 from app.services import games as games_service
 from app.services import rulebooks as rulebooks_service
@@ -31,6 +32,7 @@ def _to_read(rulebook: Rulebook, game_name: str) -> RulebookRead:
             if rulebook.parse_report is None
             else ParseReportRead.model_validate(rulebook.parse_report)
         ),
+        unread_page_count=len(rulebooks_service.unread_page_reasons(rulebook)),
         created_at=rulebook.created_at,
         updated_at=rulebook.updated_at,
     )
@@ -110,13 +112,16 @@ async def delete_rulebook(rulebook_id: int, session: SessionDep, upload_dir: Upl
 
 @router.get("/rulebooks/{rulebook_id}/markdown")
 async def get_rulebook_markdown(rulebook_id: int, session: SessionDep) -> RulebookMarkdown:
-    """Return the rulebook's Markdown, or null while a parse is still to come; a failed parse's
-    has an empty line for each page it didn't reach, from `unread_from` on."""
+    """Return the rulebook's Markdown, or null while its first parse is still to come, and the
+    pages still unread, each with why the last try at it failed."""
     rulebook = await rulebooks_service.get_rulebook(session, rulebook_id)
 
     return RulebookMarkdown(
         markdown=rulebooks_service.markdown_to_edit(rulebook),
-        unread_from=rulebooks_service.first_unread_page(rulebook),
+        unread_pages=[
+            UnreadPage(page=page, reason=reason)
+            for page, reason in rulebooks_service.unread_page_reasons(rulebook).items()
+        ],
     )
 
 
@@ -129,8 +134,8 @@ async def update_rulebook_markdown(
 ) -> RulebookRead:
     """Replace the rulebook's Markdown and queue it, so its chunks are rebuilt from it for free.
 
-    A failed parse's unread pages left empty at the end aren't stored: the rulebook stays failed,
-    unqueued, for Retry to read them.
+    With a page left empty, it's incomplete instead, unqueued, and not searched until every page
+    is typed in or read by Retry.
     """
     rulebook = await rulebooks_service.get_rulebook(session, rulebook_id)
     rulebook = await rulebooks_service.update_markdown(session, rulebook, data.markdown)
@@ -147,8 +152,8 @@ async def queue_rulebook_ingestion(
 ) -> RulebookRead:
     """Queue the rulebook to be ingested again.
 
-    Its stored Markdown is reused, or finished from the first missing page, so only pages not yet
-    parsed are paid for; with `reparse`, the model reads every page again.
+    Its stored Markdown is reused, and only its unread pages are read, so only those are paid
+    for; with `reparse`, its text and chunks are cleared now and the model reads every page again.
     """
     rulebook = await rulebooks_service.get_rulebook(session, rulebook_id)
     rulebook = await rulebooks_service.queue_ingestion(session, rulebook, data.reparse)

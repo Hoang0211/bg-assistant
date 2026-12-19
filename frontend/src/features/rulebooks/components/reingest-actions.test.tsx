@@ -5,7 +5,7 @@ import type { RulebookRead } from "@/api/types";
 import { allRulebooksQuery } from "@/features/rulebooks/api/queries";
 import { ReingestActions } from "@/features/rulebooks/components/reingest-actions";
 import { createTestQueryClient } from "@/lib/query-client";
-import { rulebooks } from "@/mocks/fixtures";
+import { INDEX_ERROR, rulebooks } from "@/mocks/fixtures";
 import { rulebookHandlers } from "@/mocks/rulebooks";
 import { server } from "@/mocks/server";
 
@@ -13,9 +13,11 @@ function fixture(filename: string): RulebookRead {
   return rulebooks.find((rulebook) => rulebook.filename === filename)!;
 }
 
-// Azul's rulebook failed on page 3; Catan's is ready, with 16 pages.
-const FAILED = fixture("azul-rules.pdf");
+// Azul's rulebook is incomplete, with 4 pages unread; Catan's is ready, with 16 pages, and here
+// also failed, as when indexing it failed.
+const INCOMPLETE = fixture("azul-rules.pdf");
 const READY = fixture("catan-rules.pdf");
+const FAILED: RulebookRead = { ...READY, status: "failed", error: INDEX_ERROR };
 
 /** Render the actions for a rulebook, with the library's list cached. */
 function renderActions(rulebook: RulebookRead) {
@@ -57,10 +59,14 @@ afterEach(() => {
 });
 
 describe("ReingestActions", () => {
-  it("offers Retry and Parse again for a failed rulebook", () => {
-    renderActions(FAILED);
+  it.each([
+    ["an incomplete rulebook, counting the pages it reads", INCOMPLETE, "Retry: read 4 pages"],
+    ["one with 1 page unread", { ...INCOMPLETE, unread_page_count: 1 }, "Retry: read 1 page"],
+    ["a failed rulebook", FAILED, "Retry"],
+  ])("offers Retry and Parse again for %s", (_, rulebook, retry) => {
+    renderActions(rulebook);
 
-    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: retry })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Parse again" })).toBeInTheDocument();
   });
 
@@ -80,14 +86,14 @@ describe("ReingestActions", () => {
     },
   );
 
-  it("retries keeping the pages already parsed, and shows the rulebook waiting", async () => {
+  it("retries keeping the pages already read, and shows the rulebook waiting", async () => {
     const sent = sentIngests();
-    const client = renderActions(FAILED);
+    const client = renderActions(INCOMPLETE);
 
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Retry: read 4 pages" }));
 
-    await waitFor(() => expect(cachedStatus(client, FAILED.id)).toBe("uploaded"));
-    expect(sent).toEqual([[`/api/rulebooks/${FAILED.id}/ingest`, { reparse: false }]]);
+    await waitFor(() => expect(cachedStatus(client, INCOMPLETE.id)).toBe("uploaded"));
+    expect(sent).toEqual([[`/api/rulebooks/${INCOMPLETE.id}/ingest`, { reparse: false }]]);
   });
 
   it("can't retry twice while the first is on its way", async () => {
@@ -110,7 +116,7 @@ describe("ReingestActions", () => {
     );
   });
 
-  it("asks before parsing again, saying it costs credit and replaces the text", async () => {
+  it("asks before parsing again, saying it costs credit, replaces the text and stops search", async () => {
     renderActions(READY);
 
     const dialog = await openParseAgain();
@@ -120,7 +126,8 @@ describe("ReingestActions", () => {
     ).toBeInTheDocument();
     expect(dialog).toHaveTextContent(
       "The model reads all 16 pages again, which uses OpenAI credit. The text it has now, with " +
-        "any edits to it, is replaced.",
+        "any edits to it, is replaced, and the rulebook can't be searched until every page is " +
+        "read.",
     );
   });
 

@@ -56,11 +56,13 @@ export const Moving: Story = {
   },
 };
 
-/** A failed rulebook, with the reason, Retry and Parse again. */
-export const Failed: Story = {
+/** An incomplete rulebook: why its parse stopped, how many pages aren't read, Retry and Parse again. */
+export const Incomplete: Story = {
   args: { rulebookId: 4 },
   async play({ canvas }) {
-    await expect(await canvas.findByRole("button", { name: "Retry" })).toBeInTheDocument();
+    await expect(
+      await canvas.findByRole("button", { name: "Retry: read 4 pages" }),
+    ).toBeInTheDocument();
   },
 };
 
