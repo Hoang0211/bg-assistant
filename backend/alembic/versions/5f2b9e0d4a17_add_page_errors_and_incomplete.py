@@ -42,16 +42,26 @@ def _pages(markdown: str) -> list[tuple[int, list[str]]] | None:
 
 
 def _converted(markdown: str | None, page_count: int) -> str | None:
-    """The Markdown in the new form. Before, a parse stored only the pages it had read, so an
-    empty page among them was read and blank (it gets the blank mark now), and the pages after
-    the last one stored were unread (they get an empty page line now)."""
+    """The Markdown in the new form. Before, a parse stored only the pages it had read, and the
+    pages after the last one stored were unread (they get an empty page line now).
+
+    An empty page in text with every page's line was read and found blank (it gets the blank
+    mark now), or typed past by hand, which can't be told apart. In text that stops partway, it
+    may be a page a failed parse never read with a later one typed in, so it stays empty for
+    Retry to read: at worst a blank page is read again."""
     pages = _pages(markdown) if markdown is not None else None
     if not pages or len(pages) > page_count:
         return None
+    every_page = len(pages) == page_count
     parts = []
     for number, lines in pages:
         text = "\n".join(lines).strip("\n")
-        parts.append(f"<!-- page {number} -->\n\n{text if text.strip() else _BLANK}\n")
+        if text.strip():
+            parts.append(f"<!-- page {number} -->\n\n{text}\n")
+        elif every_page:
+            parts.append(f"<!-- page {number} -->\n\n{_BLANK}\n")
+        else:
+            parts.append(f"<!-- page {number} -->\n")
     parts.extend(f"<!-- page {number} -->\n" for number in range(len(pages) + 1, page_count + 1))
     return "\n".join(parts)
 

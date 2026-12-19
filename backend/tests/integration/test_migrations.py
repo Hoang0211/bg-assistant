@@ -41,7 +41,7 @@ def test_migrations_read_a_percent_escaped_url_from_the_settings(
 
 
 # Before the page errors migration, a parse stored only the pages it had read; page 2 here is
-# one it read and found blank.
+# empty: read and found blank, or, in text that stops partway, perhaps never read and typed past.
 _READ_1_AND_2 = "<!-- page 1 -->\n\nA.\n\n<!-- page 2 -->\n"
 _WHOLE = f"{_READ_1_AND_2}\n<!-- page 3 -->\n\nC.\n"
 
@@ -67,7 +67,7 @@ _WHOLE = f"{_READ_1_AND_2}\n<!-- page 3 -->\n\nC.\n"
             "failed",
             _READ_1_AND_2,
             "incomplete",
-            "<!-- page 1 -->\n\nA.\n\n<!-- page 2 -->\n\n<!-- blank -->\n\n<!-- page 3 -->\n",
+            "<!-- page 1 -->\n\nA.\n\n<!-- page 2 -->\n\n<!-- page 3 -->\n",
             False,
         ),
         ("failed", None, "incomplete", None, False),
@@ -78,7 +78,7 @@ _WHOLE = f"{_READ_1_AND_2}\n<!-- page 3 -->\n\nC.\n"
     ids=[
         "ready",
         "failed to index",
-        "failed on page 3",
+        "failed on page 3, its empty page left for Retry",
         "failed before page 1",
         "page lines not from 1",
         "more page lines than pages",

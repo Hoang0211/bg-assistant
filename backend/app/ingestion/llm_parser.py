@@ -107,13 +107,17 @@ async def parse_pdf_to_markdown(
     A page the model can't read (`PageError`) is left empty, with its reason, and the parse goes
     on; so the Markdown returned can still have empty pages. Any other error stops the parse,
     since every page would fail the same way, as do `parse_max_failures_in_a_row` page errors
-    in a row. A page the model finds blank gets `<!-- blank -->`, so it isn't read again.
+    in a row. A page that already failed in an earlier run (it has a reason in `page_errors`)
+    neither counts towards that nor breaks a run of them: it may well fail the same way again,
+    and the pages never tried after it must still be read. A page the model finds blank gets
+    `<!-- blank -->`, so it isn't read again.
     """
     if stored is not None and has_every_page(stored, page_count):
         markdown = stored
     else:
         markdown = empty_pages(page_count)
     errors = dict(page_errors or {})
+    failed_before = set(errors)
     unread = unread_pages(markdown)
     if 0 < len(unread) < page_count:
         logger.info("reading the %d of %d pages not read yet", len(unread), page_count)
@@ -126,6 +130,8 @@ async def parse_pdf_to_markdown(
             errors[page] = str(error)
             await save(markdown, errors)
             logger.warning("page %d of %d couldn't be read: %s", page, page_count, error)
+            if page in failed_before:
+                continue
             in_a_row += 1
             if in_a_row == settings.parse_max_failures_in_a_row:
                 raise TooManyPageErrorsError(

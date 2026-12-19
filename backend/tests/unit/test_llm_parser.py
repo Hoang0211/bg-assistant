@@ -22,6 +22,7 @@ CUT_OFF = Completion("# Setup\n\nEach player", complete=False, usage=Usage(3000,
 CUT_OFF_REASON = f"the reply was cut off at {CAP} output tokens"
 EMPTY_PAGES = "<!-- page 1 -->\n\n<!-- page 2 -->\n"
 THREE_PAGES_2_READ = "<!-- page 1 -->\n\n<!-- page 2 -->\n\nRead.\n\n<!-- page 3 -->\n"
+EMPTY_THREE_PAGES = "<!-- page 1 -->\n\n<!-- page 2 -->\n\n<!-- page 3 -->\n"
 
 
 def _pdf(tmp_path: Path, titles: list[str]) -> Path:
@@ -192,6 +193,45 @@ async def test_parse_pdf_to_markdown_counts_only_pages_in_a_row_it_cannot_read(
 
     assert len(llm.calls) == 3
     assert unread_pages(markdown) == [1, 3]
+
+
+async def test_parse_pdf_to_markdown_reads_the_pages_never_tried_past_ones_that_fail_again(
+    tmp_path: Path,
+) -> None:
+    # Retry after a run that failed on pages 1 and 2, then stopped before page 3.
+    settings = Settings(parse_max_failures_in_a_row=2)
+    llm = FakeLLMProvider([CUT_OFF, CUT_OFF, "# Scoring"])
+
+    markdown = await parse_pdf_to_markdown(
+        _three_page_pdf(tmp_path),
+        3,
+        llm,
+        settings,
+        SavedMarkdown(),
+        stored=EMPTY_THREE_PAGES,
+        page_errors={1: CUT_OFF_REASON, 2: CUT_OFF_REASON},
+    )
+
+    assert len(llm.calls) == 3
+    assert unread_pages(markdown) == [1, 2]
+
+
+async def test_parse_pdf_to_markdown_counts_new_page_errors_in_a_row_across_one_that_failed_before(
+    tmp_path: Path,
+) -> None:
+    settings = Settings(parse_max_failures_in_a_row=2)
+    llm = FakeLLMProvider([CUT_OFF, CUT_OFF, CUT_OFF])
+
+    with pytest.raises(TooManyPageErrorsError, match=r"\(page 3: "):
+        await parse_pdf_to_markdown(
+            _three_page_pdf(tmp_path),
+            3,
+            llm,
+            settings,
+            SavedMarkdown(),
+            stored=EMPTY_THREE_PAGES,
+            page_errors={2: CUT_OFF_REASON},
+        )
 
 
 async def test_parse_pdf_to_markdown_stops_at_any_other_error_and_keeps_the_pages_saved(

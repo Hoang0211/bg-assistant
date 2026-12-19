@@ -391,6 +391,9 @@ async def test_markdown_to_edit_has_a_line_for_each_page_once_a_parse_stopped(
         (None, RulebookStatus.INCOMPLETE, {}, {1: None, 2: None}),
         (TWO_PAGES, RulebookStatus.READY, {"2": "cut off"}, {}),
         (None, RulebookStatus.UPLOADED, {}, {}),
+        (PAGE_2_UNREAD, RulebookStatus.PROCESSING, {}, {2: None}),
+        # Ready means whole, so its text isn't read for unread pages.
+        (PAGE_2_UNREAD, RulebookStatus.READY, {}, {}),
     ],
     ids=[
         "every page read",
@@ -398,6 +401,8 @@ async def test_markdown_to_edit_has_a_line_for_each_page_once_a_parse_stopped(
         "no page tried",
         "a reason for a page typed in since",
         "waiting for its first parse",
+        "parsing page 2",
+        "ready",
     ],
 )
 async def test_unread_page_reasons_gives_each_unread_page_its_last_reason(

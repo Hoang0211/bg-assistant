@@ -170,7 +170,12 @@ def markdown_to_edit(rulebook: Rulebook) -> str | None:
 
 def unread_page_reasons(rulebook: Rulebook) -> dict[int, str | None]:
     """The pages still unread in the Markdown to edit, each with why the last try at it failed,
-    if it was tried."""
+    if it was tried.
+
+    A ready rulebook has none, since only whole text is indexed, so its text isn't read: the lists
+    ask for every rulebook's count each time they're polled."""
+    if rulebook.status == RulebookStatus.READY:
+        return {}
     markdown = markdown_to_edit(rulebook)
     if markdown is None:
         return {}
