@@ -143,3 +143,45 @@ jobs:
         with:
           name: playwright-traces
           path: frontend/test-results/
+
+  # Publishes the docs site to GitHub Pages once every check has passed on main: the landing page
+  # and the API reference from site/, the static Storybook (mock data only) at /storybook/, and
+  # the committed OpenAPI schema for the API reference to read.
+  pages:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [backend, frontend, contract, e2e]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    # A deploy in progress finishes before the next starts, so a site is never half replaced.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Copy the landing page and the API reference
+        run: cp -r site _site
+      - name: Build Storybook into the site
+        working-directory: frontend
+        run: npm run build-storybook -- --output-dir ../_site/storybook
+      - name: Copy the OpenAPI schema into the site
+        run: cp frontend/openapi.json _site/api/openapi.json
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - name: Deploy
+        id: deploy
+        uses: actions/deploy-pages@v5

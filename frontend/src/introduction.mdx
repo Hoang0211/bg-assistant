@@ -1,0 +1,43 @@
+import { Meta } from "@storybook/addon-docs/blocks";
+
+<Meta title="Introduction" />
+
+export function Link({ to, href = `./?path=/story/${to}`, children }) {
+  // Opens in Storybook's own window, not inside this page's frame. A story's link is relative, so
+  // it works wherever Storybook is served, including GitHub Pages' subfolder.
+  return (
+    <a href={href} target="_top">
+      {children}
+    </a>
+  );
+}
+
+# Board Game Assistant
+
+Every screen and component of the Board Game Assistant's frontend, in each state it can be in: loading, empty and failed, and the states in between, like a reply being written or a rulebook only partly read.
+
+The app runs locally. You add board games with their rulebook PDFs, then ask rules questions and get answers with page citations, or get recommendations from your own library. Nothing here calls a backend: every request is answered by mock data, the same mocks the unit tests use.
+
+## How it's organised
+
+- **Shared:** what every page has: the header, and the messages for a failed load or a missing game.
+- **Games**, **Rulebooks**, **Chat:** one group for each part of the app, each split into:
+  - **Views:** whole screens, as a page shows them;
+  - **Components:** the parts they're built from.
+- **Health:** the banner shown when the backend or its database is down.
+
+## Worth a look
+
+- **<Link to="chat-views-chatview--rules-and-web-answers">A chat with cited answers</Link>:** a rules answer whose page citations open the rulebook at that page, and a web answer with its sources.
+- **<Link to="chat-views-chatview--streaming">A reply being written</Link>:** the lookups, then the answer streamed in, with Stop in place of Send. It's sent when the story opens.
+- **<Link to="chat-views-chatview--waiting-on-question">A question back</Link>:** the assistant asks which game a question is about, with quick answers to pick from.
+- **<Link to="rulebooks-views-rulebookdetail--ready">A rulebook and its PDF</Link>:** the PDF viewer, with Rename, Move and Delete.
+- **<Link to="rulebooks-views-rulebookdetail--incomplete">A rulebook not fully read</Link>:** which pages are still unread, and Retry to read them.
+- **<Link to="rulebooks-components-uploadlist--every-state">Uploads</Link>:** every way a file can end up: on its way, added, failed, refused, a duplicate, not a PDF.
+- **<Link to="games-components-gameform--invalid">The game form with mistakes</Link>:** each error under its field, before anything is sent.
+
+## Tested
+
+Each story is also a test. Vitest opens it in a browser and runs its interactions, such as typing, clicking and waiting for data, then an accessibility check, and any violation fails the test.
+
+See also the <Link href="https://hoang0211.github.io/bg-assistant/api/">API reference</Link> and the <Link href="https://github.com/Hoang0211/bg-assistant">source code</Link>.

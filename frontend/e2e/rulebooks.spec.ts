@@ -29,6 +29,9 @@ test("renames a rulebook in the library's list, moves it to another game and del
   await row.getByRole("button", { name: `Delete ${newName}` }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
 
+  // The dialog closes once the delete succeeds. While it's open, the page behind it is hidden from
+  // the accessibility tree, so the link would seem gone before the delete had finished.
+  await expect(page.getByRole("alertdialog")).toBeHidden();
   await expect(page.getByRole("link", { name: newName })).toHaveCount(0);
   const left = await (await request.get(`${API_URL}/api/rulebooks`)).json();
   expect(left).not.toContainEqual(expect.objectContaining({ id: rulebook.id }));

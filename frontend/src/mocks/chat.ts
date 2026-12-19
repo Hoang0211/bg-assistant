@@ -112,6 +112,7 @@ export const chatHandlers = {
     }),
     notFound: http.get(one, ({ params }) => conversationNotFound(params.conversationId)),
     loading: http.get(one, staysLoading()),
+    unreachable: http.get(one, () => HttpResponse.error()),
     /**
      * The fixture chat ending on one more message, `sent`, whose reply was never saved: stopped,
      * failed or left behind before the chat was opened again.

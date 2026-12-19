@@ -4,7 +4,7 @@ import { noop, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, CircleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, ApiError, unwrap } from "@/api/client";
 import type { ChatScope, ConversationDetail } from "@/api/types";
 import { ErrorAlert } from "@/components/error-alert";
@@ -47,7 +47,7 @@ function endingOf(reply: Reply): Ending {
 /**
  * How each new chat's first reply ended, kept from when it ends until the chat's own page shows
  * it: that page opens once the reply ends, as a view of its own, so the new chat's view, which saw
- * it end, can't show it.
+ * it end, can't show it. It also tells that page it was opened from the new chat.
  */
 const firstReplyEndings = new Map<number, Ending>();
 
@@ -59,6 +59,14 @@ function doneAnnouncement(reply: Reply) {
   return reply.question
     ? `The assistant asked: ${reply.question.question}`
     : "The assistant replied.";
+}
+
+/**
+ * Whether the device's main pointer is a mouse or a trackpad. On a touch screen, focusing the
+ * message box after an option is tapped would open the keyboard over the reply.
+ */
+function hasFinePointer() {
+  return window.matchMedia("(pointer: fine)").matches;
 }
 
 /**
@@ -77,6 +85,12 @@ function doneAnnouncement(reply: Reply) {
  * chat's first reply leaves them on the chat's own page (see `firstReplyEndings`). A message whose
  * reply was never saved, such as one stopped before the page was opened again or left mid-reply,
  * says so otherwise. A reply that's done is announced to screen readers (see `useAnnounce`).
+ *
+ * Sending a message, with Send, Enter or an option, puts focus in the message box, so the next one
+ * can be typed while the reply is written and Stop isn't pressed by accident; an option tapped on a
+ * touch screen doesn't move focus (see `hasFinePointer`). The chat's page opened from a new chat
+ * focuses its box too, since the one typed in is gone; a chat opened otherwise leaves focus where
+ * it is.
  */
 function Chat({ detail }: { detail: ConversationDetail | null }) {
   const router = useRouter();
@@ -89,6 +103,8 @@ function Chat({ detail }: { detail: ConversationDetail | null }) {
   );
   const [newScope, setNewScope] = useState<ChatScope>({ game_id: null, expansion_ids: [] });
   const { ref: messagesArea, atEnd, scrollToEnd } = useFollowEnd<HTMLElement>();
+  const messageBox = useRef<HTMLTextAreaElement>(null);
+  const [openedFromNewChat] = useState(() => detail !== null && firstReplyEndings.has(detail.id));
 
   // Shown once: the ending handed over is dropped once this page has it.
   const savedId = detail?.id;
@@ -98,7 +114,10 @@ function Chat({ detail }: { detail: ConversationDetail | null }) {
     }
   }, [savedId]);
 
-  async function send(text: string) {
+  async function send(text: string, { focusBox = true } = {}) {
+    if (focusBox) {
+      messageBox.current?.focus();
+    }
     setEnding(NO_ENDING);
     announce("");
     // A new chat is started with its first message, which titles it; a failure throws to the form.
@@ -184,7 +203,7 @@ function Chat({ detail }: { detail: ConversationDetail | null }) {
               <ChatQuestion
                 question={question}
                 disabled={false}
-                onAnswer={(answer) => void send(answer)}
+                onAnswer={(answer) => void send(answer, { focusBox: hasFinePointer() })}
               />
             ))}
           {sending && <UserMessage text={sending.text} />}
@@ -222,6 +241,8 @@ function Chat({ detail }: { detail: ConversationDetail | null }) {
         placeholder={question ? "Answer the question, or ask something else" : "Ask a question"}
         onSend={send}
         onStop={stop}
+        boxRef={messageBox}
+        autoFocus={openedFromNewChat}
       />
     </div>
   );

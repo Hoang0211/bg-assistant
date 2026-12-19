@@ -86,7 +86,12 @@ async function gameSelect() {
   return select;
 }
 
+// jsdom has no matchMedia: the main pointer is a mouse unless a test makes it a touch screen.
+let pointer: "fine" | "coarse" = "fine";
+vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === `(pointer: ${pointer})` }));
+
 beforeEach(() => {
+  pointer = "fine";
   replace.mockReset();
 });
 
@@ -169,6 +174,22 @@ describe("NewChatView", () => {
       expect(screen.queryByText(note)).not.toBeInTheDocument();
     },
   );
+
+  it("opens the chat's page with its message box focused, since the one typed in is gone", async () => {
+    const created = { ...conversationDetails[0], id: 100 };
+    server.use(
+      chatHandlers.send.clarification,
+      http.get(url("/chat/100"), () => HttpResponse.json<ConversationDetail>(created)),
+    );
+    renderView(<NewChatView />);
+
+    send("How do I set up?");
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/chat/100"));
+    cleanup();
+    renderView(<ChatView conversationId={100} />);
+
+    expect(await screen.findByRole("textbox", { name: "Message" })).toHaveFocus();
+  });
 
   it("puts the message back with the reason when the chat can't be started", async () => {
     server.use(chatHandlers.create.ruleViolation);
@@ -358,6 +379,50 @@ describe("ChatView", () => {
   });
 
   it.each([
+    ["with Send", "fine", ROBBER, true],
+    ["with Send on a touch screen", "coarse", ROBBER, true],
+    ["with an option", "fine", WAITING, true],
+    // Focus would open the keyboard over the reply.
+    ["with an option tapped on a touch screen", "coarse", WAITING, false],
+  ] as const)(
+    "after a message is sent %s, focus is in the message box: %s",
+    async (_, primaryPointer, conversationId, focused) => {
+      pointer = primaryPointer;
+      server.use(chatHandlers.send.loading);
+      const sent = bodiesTo<MessageSend>("POST", `/chat/${conversationId}/messages`);
+      renderView(<ChatView conversationId={conversationId} />);
+      await gameSelect();
+
+      let button: HTMLElement;
+      if (conversationId === WAITING) {
+        button = await screen.findByRole("button", { name: "Azul" });
+      } else {
+        fireEvent.change(screen.getByRole("textbox", { name: "Message" }), {
+          target: { value: "And on a 2?" },
+        });
+        button = screen.getByRole("button", { name: "Send" });
+      }
+      button.focus(); // as a click or a tap would
+      fireEvent.click(button);
+
+      await waitFor(() => expect(sent).toHaveLength(1));
+      const box = screen.getByRole("textbox", { name: "Message" });
+      if (focused) {
+        expect(box).toHaveFocus();
+      } else {
+        expect(box).not.toHaveFocus();
+      }
+    },
+  );
+
+  it("leaves focus where it is when a saved chat is opened", async () => {
+    renderView(<ChatView conversationId={ROBBER} />);
+    await gameSelect();
+
+    expect(screen.getByRole("textbox", { name: "Message" })).not.toHaveFocus();
+  });
+
+  it.each([
     ["an answer", chatHandlers.send.rulesAnswer, "The assistant replied."],
     ["a question", chatHandlers.send.clarification, `The assistant asked: ${whichGame.question}`],
     ["nothing for a failure, whose alert says it", chatHandlers.send.error, ""],
@@ -438,7 +503,7 @@ describe("ChatView", () => {
   });
 
   it("offers to try again when the chat couldn't load", async () => {
-    server.use(http.get(url("/chat/:conversationId"), () => HttpResponse.error()));
+    server.use(chatHandlers.get.unreachable);
     renderView(<ChatView conversationId={ROBBER} />);
 
     expect(await screen.findByText("Couldn't load this chat")).toBeInTheDocument();
