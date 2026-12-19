@@ -86,7 +86,12 @@ async function gameSelect() {
   return select;
 }
 
+// jsdom has no matchMedia: the main pointer is a mouse unless a test makes it a touch screen.
+let pointer: "fine" | "coarse" = "fine";
+vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === `(pointer: ${pointer})` }));
+
 beforeEach(() => {
+  pointer = "fine";
   replace.mockReset();
 });
 
@@ -374,29 +379,39 @@ describe("ChatView", () => {
   });
 
   it.each([
-    [
-      "with Send",
-      ROBBER,
-      async () => {
-        fireEvent.change(screen.getByRole("textbox", { name: "Message" }), {
-          target: { value: "And on a 2?" },
-        });
-        return screen.getByRole("button", { name: "Send" });
-      },
-    ],
-    ["with an option", WAITING, () => screen.findByRole("button", { name: "Azul" })],
-  ])(
-    "puts focus in the message box when a message is sent %s, for the next one",
-    async (_, conversationId, buttonToClick) => {
+    ["with Send", "fine", ROBBER, true],
+    ["with Send on a touch screen", "coarse", ROBBER, true],
+    ["with an option", "fine", WAITING, true],
+    // Focus would open the keyboard over the reply.
+    ["with an option tapped on a touch screen", "coarse", WAITING, false],
+  ] as const)(
+    "after a message is sent %s, focus is in the message box: %s",
+    async (_, primaryPointer, conversationId, focused) => {
+      pointer = primaryPointer;
       server.use(chatHandlers.send.loading);
+      const sent = bodiesTo<MessageSend>("POST", `/chat/${conversationId}/messages`);
       renderView(<ChatView conversationId={conversationId} />);
       await gameSelect();
 
-      const button = await buttonToClick();
-      button.focus(); // as a click would
+      let button: HTMLElement;
+      if (conversationId === WAITING) {
+        button = await screen.findByRole("button", { name: "Azul" });
+      } else {
+        fireEvent.change(screen.getByRole("textbox", { name: "Message" }), {
+          target: { value: "And on a 2?" },
+        });
+        button = screen.getByRole("button", { name: "Send" });
+      }
+      button.focus(); // as a click or a tap would
       fireEvent.click(button);
 
-      await waitFor(() => expect(screen.getByRole("textbox", { name: "Message" })).toHaveFocus());
+      await waitFor(() => expect(sent).toHaveLength(1));
+      const box = screen.getByRole("textbox", { name: "Message" });
+      if (focused) {
+        expect(box).toHaveFocus();
+      } else {
+        expect(box).not.toHaveFocus();
+      }
     },
   );
 

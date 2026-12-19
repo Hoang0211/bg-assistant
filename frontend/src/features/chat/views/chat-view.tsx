@@ -62,6 +62,14 @@ function doneAnnouncement(reply: Reply) {
 }
 
 /**
+ * Whether the device's main pointer is a mouse or a trackpad. On a touch screen, focusing the
+ * message box after an option is tapped would open the keyboard over the reply.
+ */
+function hasFinePointer() {
+  return window.matchMedia("(pointer: fine)").matches;
+}
+
+/**
  * A chat: its messages, the question it waits on, the game it's about and the box for the next
  * message. `detail` is null for a new chat, which is started when its first message is sent, with
  * the game chosen so far, then opened at its own URL once the reply ends. It fills the window: the
@@ -79,9 +87,10 @@ function doneAnnouncement(reply: Reply) {
  * says so otherwise. A reply that's done is announced to screen readers (see `useAnnounce`).
  *
  * Sending a message, with Send, Enter or an option, puts focus in the message box, so the next one
- * can be typed while the reply is written and Stop isn't pressed by accident. The chat's page
- * opened from a new chat focuses its box too, since the one typed in is gone; a chat opened
- * otherwise leaves focus where it is.
+ * can be typed while the reply is written and Stop isn't pressed by accident; an option tapped on a
+ * touch screen doesn't move focus (see `hasFinePointer`). The chat's page opened from a new chat
+ * focuses its box too, since the one typed in is gone; a chat opened otherwise leaves focus where
+ * it is.
  */
 function Chat({ detail }: { detail: ConversationDetail | null }) {
   const router = useRouter();
@@ -105,8 +114,10 @@ function Chat({ detail }: { detail: ConversationDetail | null }) {
     }
   }, [savedId]);
 
-  async function send(text: string) {
-    messageBox.current?.focus();
+  async function send(text: string, { focusBox = true } = {}) {
+    if (focusBox) {
+      messageBox.current?.focus();
+    }
     setEnding(NO_ENDING);
     announce("");
     // A new chat is started with its first message, which titles it; a failure throws to the form.
@@ -192,7 +203,7 @@ function Chat({ detail }: { detail: ConversationDetail | null }) {
               <ChatQuestion
                 question={question}
                 disabled={false}
-                onAnswer={(answer) => void send(answer)}
+                onAnswer={(answer) => void send(answer, { focusBox: hasFinePointer() })}
               />
             ))}
           {sending && <UserMessage text={sending.text} />}

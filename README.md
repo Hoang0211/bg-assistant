@@ -160,7 +160,7 @@ The first rules question after a start takes several seconds longer than the res
 | `just e2e` | Playwright end-to-end tests, on a stack of their own that starts empty (stop the dev servers and run `just down` first) |
 | `just storybook` | Storybook at http://localhost:6006 |
 | `just gen-types` | Regenerates the frontend's API types from the backend |
-| `just reindex` | Chunks and embeds the stored rulebooks again, from their stored text |
+| `just reindex` | Chunks and embeds the stored rulebooks again, from their stored text (reads any unread pages first, which spends credit) |
 | `just chat` | Chats with the assistant in the terminal (spends OpenAI credit) |
 
 The evals need the rulebook PDFs listed in `backend/eval/library.json`, in `backend/data/rulebooks/`:

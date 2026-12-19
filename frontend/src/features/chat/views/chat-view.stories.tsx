@@ -89,7 +89,7 @@ export const WaitingOnQuestion: Story = {
   },
 };
 
-/** An option picked: focus goes to the message box, so the next message can be typed at once. */
+/** An option clicked: focus goes to the message box, so the next message can be typed at once. */
 export const AnsweredWithAnOption: Story = {
   args: { conversationId: 1 },
   async play({ canvas, userEvent }) {
