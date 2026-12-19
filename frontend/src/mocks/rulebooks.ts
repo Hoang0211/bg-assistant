@@ -1,12 +1,14 @@
 import { http, HttpResponse } from "msw";
 import type {
+  RulebookIngest,
   RulebookMarkdown,
   RulebookMarkdownUpdate,
   RulebookRead,
   RulebookUpdate,
 } from "@/api/types";
-import { firstWrongPage } from "@/features/rulebooks/utils/markdown";
-import { games, rulebookMarkdown, rulebooks, rulebookUnreadFrom } from "@/mocks/fixtures";
+import { firstWrongPage, unreadPages } from "@/features/rulebooks/utils/markdown";
+import { isIngesting } from "@/features/rulebooks/utils/status";
+import { games, rulebookMarkdown, rulebookPageErrors, rulebooks } from "@/mocks/fixtures";
 import { samplePdf } from "@/mocks/pdf";
 import {
   invalidBody,
@@ -42,22 +44,22 @@ function missingPage(pageCount: number) {
 }
 
 /**
- * The fixture rulebook queued to be ingested again, as a Markdown save or an ingest answers; one
+ * The fixture rulebook with `change` made to it, as a Markdown save or an ingest answers; one
  * already queued or being ingested is refused, as the backend refuses it.
  */
-function queueAgain(rulebookId: unknown, status = 200) {
-  const rulebook = findRulebook(rulebookId);
-  if (!rulebook) {
-    return rulebookNotFound(rulebookId);
-  }
-  if (rulebook.status === "uploaded" || rulebook.status === "processing") {
+function changeUnlessIngesting(
+  rulebook: RulebookRead,
+  change: Partial<RulebookRead>,
+  status = 200,
+) {
+  if (isIngesting(rulebook)) {
     return ruleViolation(QUEUED);
   }
-  return HttpResponse.json<RulebookRead>(
-    { ...rulebook, status: "uploaded", error: null },
-    { status },
-  );
+  return HttpResponse.json<RulebookRead>({ ...rulebook, ...change }, { status });
 }
+
+/** Queued to be ingested, as the backend marks a rulebook. */
+const QUEUED_AGAIN = { status: "uploaded", error: null } as const;
 
 /** Mock answers for the rulebook endpoints, by endpoint; `ok` answers from the fixtures. */
 export const rulebookHandlers = {
@@ -92,6 +94,7 @@ export const rulebookHandlers = {
         status: "uploaded",
         error: null,
         parse_report: null,
+        unread_page_count: 0,
         created_at: "2026-12-07T12:00:00Z",
         updated_at: "2026-12-07T12:00:00Z",
       };
@@ -163,17 +166,22 @@ export const rulebookHandlers = {
   },
   markdown: {
     /**
-     * The fixture Markdown, null for a rulebook waiting to be parsed, and where a failed parse's
-     * unread pages start.
+     * The fixture Markdown, null for a rulebook waiting to be parsed, and its unread pages, each
+     * with why the model's last try at it failed, if it was tried.
      */
     ok: http.get(markdown, ({ params }) => {
       const rulebook = findRulebook(params.rulebookId);
       if (!rulebook) {
         return rulebookNotFound(params.rulebookId);
       }
+      const text = rulebookMarkdown[rulebook.id] ?? null;
+      const reasons = rulebookPageErrors[rulebook.id] ?? {};
       return HttpResponse.json<RulebookMarkdown>({
-        markdown: rulebookMarkdown[rulebook.id] ?? null,
-        unread_from: rulebookUnreadFrom[rulebook.id] ?? null,
+        markdown: text,
+        unread_pages: (text === null ? [] : unreadPages(text)).map((page) => ({
+          page,
+          reason: reasons[page] ?? null,
+        })),
       });
     }),
     notFound: http.get(markdown, ({ params }) => rulebookNotFound(params.rulebookId)),
@@ -182,8 +190,9 @@ export const rulebookHandlers = {
   },
   updateMarkdown: {
     /**
-     * Saves nothing: answers with the rulebook queued to be ingested from the sent Markdown, after
-     * the backend's checks: a line for each of its pages, and a rulebook not already queued.
+     * Saves nothing: answers as the backend does, after its checks (a line for each of its pages,
+     * and a rulebook not already queued): queued to be ingested from the sent Markdown, or
+     * incomplete and not queued if it leaves a page unread.
      */
     ok: http.put<{ rulebookId: string }, RulebookMarkdownUpdate>(
       markdown,
@@ -192,19 +201,19 @@ export const rulebookHandlers = {
         if (!rulebook) {
           return rulebookNotFound(params.rulebookId);
         }
-        if (firstWrongPage((await request.json()).markdown, rulebook.page_count) !== null) {
+        const { markdown: text } = await request.json();
+        if (firstWrongPage(text, rulebook.page_count) !== null) {
           return missingPage(rulebook.page_count);
         }
-        return queueAgain(rulebook.id);
+        const unread = unreadPages(text).length;
+        return changeUnlessIngesting(
+          rulebook,
+          unread === 0
+            ? { ...QUEUED_AGAIN, unread_page_count: 0 }
+            : { status: "incomplete", unread_page_count: unread },
+        );
       },
     ),
-    /** A failed parse's save that leaves unread pages for Retry: the rulebook as it was, failed. */
-    leftToRetry: http.put(markdown, ({ params }) => {
-      const rulebook = findRulebook(params.rulebookId);
-      return rulebook
-        ? HttpResponse.json<RulebookRead>(rulebook)
-        : rulebookNotFound(params.rulebookId);
-    }),
     missingPage: http.put(markdown, ({ params }) =>
       missingPage(findRulebook(params.rulebookId)?.page_count ?? 1),
     ),
@@ -213,8 +222,19 @@ export const rulebookHandlers = {
     unreachable: http.put(markdown, () => HttpResponse.error()),
   },
   ingest: {
-    /** Saves nothing: answers with the rulebook queued, as Retry and Parse again both do. */
-    ok: http.post(ingest, ({ params }) => queueAgain(params.rulebookId, 202)),
+    /**
+     * Saves nothing: answers with the rulebook queued, as Retry and Parse again both do; Parse
+     * again empties every page for the model to read.
+     */
+    ok: http.post<{ rulebookId: string }, RulebookIngest>(ingest, async ({ params, request }) => {
+      const rulebook = findRulebook(params.rulebookId);
+      if (!rulebook) {
+        return rulebookNotFound(params.rulebookId);
+      }
+      const { reparse } = await request.json();
+      const unread = reparse ? { unread_page_count: rulebook.page_count } : {};
+      return changeUnlessIngesting(rulebook, { ...QUEUED_AGAIN, ...unread }, 202);
+    }),
     queued: http.post(ingest, () => ruleViolation(QUEUED)),
     loading: http.post(ingest, staysLoading()),
     unreachable: http.post(ingest, () => HttpResponse.error()),

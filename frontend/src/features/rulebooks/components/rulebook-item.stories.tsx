@@ -37,8 +37,8 @@ export const Waiting: Story = { args: { rulebook: fixture("azul-summary.pdf") } 
 /** Being parsed. */
 export const Parsing: Story = { args: { rulebook: fixture("catan-almanac.pdf") } };
 
-/** The ingest failed, with the reason. */
-export const Failed: Story = { args: { rulebook: fixture("azul-rules.pdf") } };
+/** Pages left unread: why its parse stopped, and how many. */
+export const Incomplete: Story = { args: { rulebook: fixture("azul-rules.pdf") } };
 
 /** Rename pressed: the name becomes a field. */
 export const Renaming: Story = {

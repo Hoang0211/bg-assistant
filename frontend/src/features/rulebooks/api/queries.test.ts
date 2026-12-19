@@ -53,13 +53,13 @@ describe("rulebookMarkdownQuery", () => {
 
   it("is left alone when the lists change", async () => {
     const client = createTestQueryClient();
-    client.setQueryData(rulebookMarkdownQuery(1).queryKey, { markdown: "text", unread_from: null });
+    client.setQueryData(rulebookMarkdownQuery(1).queryKey, { markdown: "text", unread_pages: [] });
 
     await updateRulebookLists(client, () => []);
 
     expect(client.getQueryData(rulebookMarkdownQuery(1).queryKey)).toEqual({
       markdown: "text",
-      unread_from: null,
+      unread_pages: [],
     });
   });
 });
@@ -69,7 +69,7 @@ describe("RULEBOOKS_KEY", () => {
     const client = createTestQueryClient();
     client.setQueryData(gameRulebooksQuery(1).queryKey, []);
     client.setQueryData(gameRulebooksQuery(3).queryKey, []);
-    client.setQueryData(rulebookMarkdownQuery(1).queryKey, { markdown: null, unread_from: null });
+    client.setQueryData(rulebookMarkdownQuery(1).queryKey, { markdown: null, unread_pages: [] });
 
     await client.invalidateQueries({ queryKey: RULEBOOKS_KEY, refetchType: "none" });
 
@@ -128,18 +128,18 @@ async function settledList(client: QueryClient) {
 
 describe("updateRulebookLists", () => {
   it("doesn't let a poll that read the list before the change undo it", async () => {
-    const failed = rulebooks.find((rulebook) => rulebook.status === "failed")!;
-    const queued = { ...failed, status: "uploaded" as const };
+    const incomplete = rulebooks.find((rulebook) => rulebook.status === "incomplete")!;
+    const queued = { ...incomplete, status: "uploaded" as const };
     const { client, observer, setBackend, firstRead, answer } = listOnScreen(rulebooks);
-    void observer.refetch(); // a poll, reading "failed"
+    void observer.refetch(); // a poll, reading "incomplete"
     await firstRead;
 
-    setBackend(rulebooks.map((rulebook) => (rulebook.id === failed.id ? queued : rulebook)));
+    setBackend(rulebooks.map((rulebook) => (rulebook.id === incomplete.id ? queued : rulebook)));
     replaceInRulebookLists(client, queued);
     answer();
 
     const listed = await settledList(client);
-    expect(listed?.find((rulebook) => rulebook.id === failed.id)?.status).toBe("uploaded");
+    expect(listed?.find((rulebook) => rulebook.id === incomplete.id)?.status).toBe("uploaded");
   });
 
   it("doesn't drop what a newer request brings, such as an upload, for the change", async () => {

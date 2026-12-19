@@ -7,6 +7,7 @@ describe("RulebookStatus", () => {
     ["uploaded", "Waiting"],
     ["processing", "Parsing"],
     ["ready", "Ready"],
+    ["incomplete", "Incomplete"],
     ["failed", "Failed"],
   ] as const)("calls a rulebook that's %s %s", (status, label) => {
     const { container } = render(<RulebookStatus status={status} />);

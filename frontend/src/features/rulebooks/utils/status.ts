@@ -1,5 +1,5 @@
 import type { RulebookRead } from "@/api/types";
-import { pagesText } from "@/features/rulebooks/utils/pages";
+import { pageCountText, pagesText } from "@/features/rulebooks/utils/pages";
 
 /** Whether a rulebook is waiting to be ingested or being ingested, so its status will change. */
 export function isIngesting(rulebook: RulebookRead): boolean {
@@ -11,7 +11,7 @@ export const INGEST_POLL_MS = 3_000;
 
 /**
  * A rulebook list's `refetchInterval`: every few seconds while any of its rulebooks is being
- * ingested, so each status changes on its own, and never once all are ready or failed.
+ * ingested, so each status changes on its own, and never once none is.
  */
 export function pollWhileIngesting(query: { state: { data?: RulebookRead[] } }): number | false {
   return query.state.data?.some(isIngesting) ? INGEST_POLL_MS : false;
@@ -24,4 +24,17 @@ export function pollWhileIngesting(query: { state: { data?: RulebookRead[] } }):
 export function emptyPagesWarning(rulebook: RulebookRead): string | null {
   const pages = rulebook.parse_report?.empty_pages ?? [];
   return pages.length === 0 ? null : `No text was kept on ${pagesText(pages)}.`;
+}
+
+/**
+ * The warning for an incomplete rulebook, e.g. "3 of 8 pages aren't read yet, so it can't be
+ * searched.", or null for any other.
+ */
+export function unreadPagesWarning(rulebook: RulebookRead): string | null {
+  if (rulebook.status !== "incomplete") {
+    return null;
+  }
+  const count = rulebook.unread_page_count;
+  const verb = count === 1 ? "isn't" : "aren't";
+  return `${count} of ${pageCountText(rulebook.page_count)} ${verb} read yet, so it can't be searched.`;
 }

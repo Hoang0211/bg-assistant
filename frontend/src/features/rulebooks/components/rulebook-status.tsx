@@ -16,6 +16,8 @@ export function RulebookStatus({ status }: { status: RulebookRead["status"] }) {
       );
     case "ready":
       return <Badge>Ready</Badge>;
+    case "incomplete":
+      return <Badge variant="destructive">Incomplete</Badge>;
     case "failed":
       return <Badge variant="destructive">Failed</Badge>;
   }

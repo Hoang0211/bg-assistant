@@ -95,9 +95,11 @@ export const rulebooks: RulebookRead[] = [
     game_name: "Azul",
     filename: "azul-rules.pdf",
     page_count: 8,
-    status: "failed",
-    error: "page 3 couldn't be read: the reply was cut off",
+    // Page 3's reply was cut off, then the model couldn't be reached from page 6 on.
+    status: "incomplete",
+    error: "Connection error.",
     parse_report: null,
+    unread_page_count: 4,
     created_at: CREATED,
     updated_at: CREATED,
   },
@@ -110,6 +112,7 @@ export const rulebooks: RulebookRead[] = [
     status: "uploaded",
     error: null,
     parse_report: null,
+    unread_page_count: 0,
     created_at: CREATED,
     updated_at: CREATED,
   },
@@ -122,6 +125,7 @@ export const rulebooks: RulebookRead[] = [
     status: "processing",
     error: null,
     parse_report: null,
+    unread_page_count: 0,
     created_at: CREATED,
     updated_at: CREATED,
   },
@@ -134,6 +138,7 @@ export const rulebooks: RulebookRead[] = [
     status: "ready",
     error: null,
     parse_report: { chunk_count: 48, empty_pages: [] },
+    unread_page_count: 0,
     created_at: CREATED,
     updated_at: CREATED,
   },
@@ -147,12 +152,20 @@ export const rulebooks: RulebookRead[] = [
     error: null,
     // A blank back cover: ready, with a warning for page 8.
     parse_report: { chunk_count: 20, empty_pages: [8] },
+    unread_page_count: 0,
     created_at: CREATED,
     updated_at: CREATED,
   },
 ];
 
-/** Markdown as the parser stores it: a `<!-- page N -->` line before each page, a blank page bare. */
+/** What a failed index says when the embedding model can't be loaded: no fixture has failed. */
+export const INDEX_ERROR =
+  "We couldn't connect to 'https://huggingface.co' to load the files, and couldn't find them " +
+  "in the cached files.";
+
+const BLANK = "<!-- blank -->";
+
+/** Markdown as the parser stores it: a `<!-- page N -->` line before each page, an unread page bare. */
 function byPage(pages: string[]): string {
   return pages
     .map((text, index) => `<!-- page ${index + 1} -->\n${text ? `\n${text}\n` : ""}`)
@@ -168,11 +181,16 @@ const ROBBER_RULE =
  * have none to show yet.
  */
 export const rulebookMarkdown: Record<number, string> = {
-  // Its parse failed on page 3: the pages read, then an empty line for each page left.
+  // Incomplete: page 3 and pages 6 to 8 aren't read.
   4: byPage([
     "# Azul\n\n## Components\n\n- 100 tiles\n- 4 player boards",
     "## Setup\n\nPlace the factory displays in a circle.",
-    ...Array.from({ length: 6 }, () => ""),
+    "",
+    "## Gameplay\n\nPick all tiles of one color from a factory display.",
+    "## Scoring\n\nEach tile placed on the wall scores at once.",
+    "",
+    "",
+    "",
   ]),
   1: byPage(
     Array.from({ length: 16 }, (_, index) => {
@@ -190,12 +208,17 @@ export const rulebookMarkdown: Record<number, string> = {
   3: byPage([
     "# Catan: Seafarers\n\n## Ships\n\nA ship is built on an edge between a sea hex and another hex.",
     ...Array.from({ length: 6 }, (_, index) => `## Scenario ${index + 1}\n\nSet up the islands.`),
-    "",
+    BLANK,
   ]),
 };
 
-/** The first page a failed parse never read, by rulebook id: Azul's stopped on page 3. */
-export const rulebookUnreadFrom: Record<number, number> = { 4: 3 };
+/**
+ * Why the model's last try at a page failed, by rulebook id and page. Azul's pages 6 to 8 have
+ * none: its parse stopped before trying them.
+ */
+export const rulebookPageErrors: Record<number, Record<number, string>> = {
+  4: { 3: "the reply was cut off at 4000 output tokens" },
+};
 
 function card(game: GameRead): GameCard {
   return {

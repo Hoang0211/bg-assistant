@@ -206,7 +206,7 @@ describe("rulebooks", () => {
   it.each([
     [1, 16],
     [3, 8],
-    // Failed on page 3: the pages left have empty lines.
+    // Incomplete: its unread pages have their lines, with nothing under them.
     [4, 8],
   ])(
     "answer rulebook %i's Markdown with a line for each of its %i pages, in order",
@@ -220,8 +220,21 @@ describe("rulebooks", () => {
     },
   );
 
+  it("answer an incomplete rulebook's unread pages, each with why it failed if it was tried", async () => {
+    expect((await markdownOf(4)).unread_pages).toEqual([
+      { page: 3, reason: "the reply was cut off at 4000 output tokens" },
+      { page: 6, reason: null },
+      { page: 7, reason: null },
+      { page: 8, reason: null },
+    ]);
+  });
+
+  it("answer no unread pages for a page marked blank", async () => {
+    expect((await markdownOf(3)).unread_pages).toEqual([]);
+  });
+
   it("answer null Markdown for a rulebook waiting to be parsed", async () => {
-    expect(await markdownOf(2)).toEqual({ markdown: null, unread_from: null });
+    expect(await markdownOf(2)).toEqual({ markdown: null, unread_pages: [] });
   });
 
   it("answer a Markdown save and an ingest with the rulebook queued again", async () => {
@@ -236,9 +249,37 @@ describe("rulebooks", () => {
       body: { reparse: false },
     });
 
-    expect(saved).toMatchObject({ id: 1, status: "uploaded" });
+    expect(saved).toMatchObject({ id: 1, status: "uploaded", unread_page_count: 0 });
     expect(retried.response.status).toBe(202);
-    expect(retried.data).toMatchObject({ id: 4, status: "uploaded", error: null });
+    // Retry reads the unread pages it has.
+    expect(retried.data).toMatchObject({
+      id: 4,
+      status: "uploaded",
+      error: null,
+      unread_page_count: 4,
+    });
+  });
+
+  it("answer a Markdown save that leaves a page unread with the rulebook incomplete", async () => {
+    const saved = await unwrap(
+      api.PUT("/api/rulebooks/{rulebook_id}/markdown", {
+        params: { path: { rulebook_id: 1 } },
+        body: { markdown: rulebookMarkdown[1].replace("## Section 2\n\nThe rules on page 2.", "") },
+      }),
+    );
+
+    expect(saved).toMatchObject({ id: 1, status: "incomplete", unread_page_count: 1 });
+  });
+
+  it("answer Parse again with every page unread", async () => {
+    const reparsed = await unwrap(
+      api.POST("/api/rulebooks/{rulebook_id}/ingest", {
+        params: { path: { rulebook_id: 1 } },
+        body: { reparse: true },
+      }),
+    );
+
+    expect(reparsed).toMatchObject({ id: 1, status: "uploaded", unread_page_count: 16 });
   });
 
   function saveMarkdown(rulebookId: number, markdown: string) {

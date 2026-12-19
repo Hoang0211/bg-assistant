@@ -63,3 +63,42 @@ test("a rulebook's page turns its PDF's pages, and saves an edit to its text", a
   await page.getByRole("tab", { name: "Text" }).click();
   await expect(page.getByRole("textbox", { name: "Rulebook text" })).toHaveValue(edited);
 });
+
+test("a save that leaves a page empty makes the rulebook incomplete, and Retry reads it", async ({
+  page,
+  request,
+}) => {
+  const game = await createGame(request, unique("Game"));
+  const rulebook = await addRulebook(request, game.id, pdf(unique("rules"), 3));
+  await waitUntilReady(request, rulebook.id);
+
+  await page.goto(`/rulebooks/${rulebook.id}`);
+  await page.getByRole("tab", { name: "Text" }).click();
+  const text = page.getByRole("textbox", { name: "Rulebook text" });
+  await expect(text).toHaveValue(/<!-- page 2 -->\n\n## Rules/);
+  // Page 2's text deleted, leaving its line.
+  await text.fill(
+    (await text.inputValue()).replace(/(<!-- page 2 -->\n)[\s\S]*?(\n<!-- page 3 -->)/, "$1$2"),
+  );
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Save anyway" }).click();
+
+  // Not searched, and not queued: a save never has the model read a page.
+  await expect(page.getByRole("status")).toHaveText(
+    "Saved. Page 2 is still to read: use Retry, or type it in.",
+  );
+  await expect(page.getByText("Incomplete", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("1 of 3 pages isn't read yet, so it can't be searched."),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Page 2" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Retry: read 1 page" }).click();
+
+  await waitUntilReady(request, rulebook.id);
+  await page.reload();
+  await page.getByRole("tab", { name: "Text" }).click();
+  await expect(page.getByRole("textbox", { name: "Rulebook text" })).toHaveValue(
+    /<!-- page 2 -->\n\n## Rules\n\nThe fake model's text/,
+  );
+});

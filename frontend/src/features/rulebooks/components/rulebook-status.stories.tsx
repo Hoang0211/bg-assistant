@@ -18,5 +18,8 @@ export const Parsing: Story = { args: { status: "processing" } };
 /** Parsed and searchable. */
 export const Ready: Story = { args: { status: "ready" } };
 
-/** The ingest stopped; the old chunks, if any, are kept. */
+/** Pages left unread, so it isn't searched until they're read or typed in. */
+export const Incomplete: Story = { args: { status: "incomplete" } };
+
+/** Every page read, but indexing failed: Retry indexes it again, with no model call. */
 export const Failed: Story = { args: { status: "failed" } };

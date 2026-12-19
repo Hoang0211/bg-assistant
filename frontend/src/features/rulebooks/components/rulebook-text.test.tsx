@@ -1,7 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RulebookRead } from "@/api/types";
 import { allRulebooksQuery, rulebookMarkdownQuery } from "@/features/rulebooks/api/queries";
 import { RulebookText } from "@/features/rulebooks/components/rulebook-text";
@@ -22,18 +22,19 @@ const STORED = rulebookMarkdown[CATAN_RULES.id];
 function renderText(rulebook: RulebookRead = CATAN_RULES) {
   const client = createTestQueryClient();
   client.setQueryData(allRulebooksQuery().queryKey, rulebooks);
+  const onOpenPage = vi.fn();
   const view = render(
     <QueryClientProvider client={client}>
-      <RulebookText rulebook={rulebook} />
+      <RulebookText rulebook={rulebook} onOpenPage={onOpenPage} />
     </QueryClientProvider>,
   );
   const rerender = (next: RulebookRead) =>
     view.rerender(
       <QueryClientProvider client={client}>
-        <RulebookText rulebook={next} />
+        <RulebookText rulebook={next} onOpenPage={onOpenPage} />
       </QueryClientProvider>,
     );
-  return { client, rerender };
+  return { client, rerender, onOpenPage };
 }
 
 async function field() {
@@ -42,6 +43,11 @@ async function field() {
 
 function type(textarea: HTMLTextAreaElement, value: string) {
   fireEvent.change(textarea, { target: { value } });
+}
+
+/** The PUTs among the requests sent. */
+function puts(sent: { request: string; body?: unknown }[]) {
+  return sent.filter(({ request }) => request.startsWith("PUT"));
 }
 
 /** The requests sent from now on, as "METHOD path", with each PUT's body. */
@@ -67,6 +73,12 @@ describe("RulebookText", () => {
 
     expect(await field()).toHaveValue(STORED);
     expect(screen.getByText(/keep each one as it is, alone on its line/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/under a page's line marks the page read and blank/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/A page with nothing under its line isn't read yet/),
+    ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Discard changes" })).toBeDisabled();
   });
@@ -195,7 +207,7 @@ describe("RulebookText", () => {
     const reparsed = STORED.replace("95 resource cards", "95 resource cards, read again");
     server.use(
       http.get(url("/rulebooks/:rulebookId/markdown"), () =>
-        HttpResponse.json({ markdown: reparsed }),
+        HttpResponse.json({ markdown: reparsed, unread_pages: [] }),
       ),
     );
 
@@ -217,7 +229,7 @@ describe("RulebookText", () => {
     const reparsed = STORED.replace("95 resource cards", "95 resource cards, read again");
     server.use(
       http.get(url("/rulebooks/:rulebookId/markdown"), () =>
-        HttpResponse.json({ markdown: reparsed }),
+        HttpResponse.json({ markdown: reparsed, unread_pages: [] }),
       ),
     );
 
@@ -234,7 +246,7 @@ describe("RulebookText", () => {
     const newer = `${STORED}\nSaved from another tab.`;
     server.use(
       http.get(url("/rulebooks/:rulebookId/markdown"), () =>
-        HttpResponse.json({ markdown: newer }),
+        HttpResponse.json({ markdown: newer, unread_pages: [] }),
       ),
     );
 
@@ -252,75 +264,216 @@ describe("RulebookText", () => {
     await waitFor(() => expect(textarea).toHaveValue(newer));
   });
 
-  describe("a failed parse", () => {
-    // Failed on page 3 of 8: pages 1 and 2, then an empty line for each page it never read.
-    const FAILED = fixture("azul-rules.pdf");
-    const PARTIAL = rulebookMarkdown[FAILED.id];
-    const NOTE =
-      "Not read yet: pages 3 to 8. Type in what you can from the PDF and save, then use Retry " +
-      "to read the empty pages after the last one you typed. Parse again reads every page " +
-      "from the start.";
+  describe("a whole text", () => {
+    // Catan's page 2 with its text deleted, so nothing is under its line.
+    const PAGE_2_EMPTIED = STORED.replace("\n## Section 2\n\nThe rules on page 2.\n", "");
 
-    it("shows the text it has to edit, and says which pages it never read", async () => {
-      renderText(FAILED);
+    it.each(["ready", "failed"] as const)(
+      "asks before a save leaves a page of a %s rulebook empty, and saves once confirmed",
+      async (status) => {
+        const sent = sentRequests();
+        renderText({ ...CATAN_RULES, status });
+        type(await field(), PAGE_2_EMPTIED);
+
+        fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+        const dialog = await screen.findByRole("alertdialog");
+        expect(within(dialog).getByRole("heading", { name: "Leave page 2 empty?" })).toBeVisible();
+        expect(dialog).toHaveTextContent(
+          "A page with nothing under its line counts as unread, so the rulebook can't be " +
+            "searched until it's typed in or Retry has the model read it, which uses OpenAI " +
+            "credit. For a blank page, put <!-- blank --> under its line instead.",
+        );
+        expect(puts(sent)).toEqual([]);
+        fireEvent.click(within(dialog).getByRole("button", { name: "Save anyway" }));
+
+        expect(await screen.findByRole("status")).toHaveTextContent(
+          "Saved. Page 2 is still to read: use Retry, or type it in.",
+        );
+        expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+        expect(puts(sent)).toEqual([
+          { request: "PUT /api/rulebooks/1/markdown", body: { markdown: PAGE_2_EMPTIED } },
+        ]);
+      },
+    );
+
+    it("names every page a save would leave empty", async () => {
+      renderText();
+      type(await field(), PAGE_2_EMPTIED.replace("\n## Section 5\n\nThe rules on page 5.\n", ""));
+
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(
+        await screen.findByRole("heading", { name: "Leave pages 2 and 5 empty?" }),
+      ).toBeVisible();
+    });
+
+    it("sends nothing when leaving a page empty is cancelled, and keeps the edit", async () => {
+      const sent = sentRequests();
+      renderText();
+      const textarea = await field();
+      type(textarea, PAGE_2_EMPTIED);
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      fireEvent.click(
+        within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancel" }),
+      );
+
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+      expect(puts(sent)).toEqual([]);
+      expect(textarea).toHaveValue(PAGE_2_EMPTIED);
+    });
+
+    it("saves a page marked blank without asking", async () => {
+      const sent = sentRequests();
+      const { client } = renderText();
+      const marked = STORED.replace("## Section 2\n\nThe rules on page 2.", "<!-- blank -->");
+      type(await field(), marked);
+
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      await waitFor(() => expect(puts(sent)).toHaveLength(1));
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      const listed = client.getQueryData(allRulebooksQuery().queryKey);
+      expect(listed?.find((rulebook) => rulebook.id === 1)?.status).toBe("uploaded");
+    });
+  });
+
+  describe("an incomplete rulebook", () => {
+    // Page 3 and pages 6 to 8 unread: page 3's reply was cut off, then the model couldn't be
+    // reached, so pages 6 to 8 were never tried.
+    const INCOMPLETE = fixture("azul-rules.pdf");
+    const PARTIAL = rulebookMarkdown[INCOMPLETE.id];
+    const NOTE =
+      "Not read yet, so the rulebook can't be searched: type these pages in from the PDF, mark " +
+      "a blank one with <!-- blank -->, or leave them for Retry.";
+
+    /** The text with `pages` typed in. */
+    function typedIn(...pages: number[]) {
+      return pages.reduce(
+        (text, page) => text.replace(`<!-- page ${page} -->`, `<!-- page ${page} -->\n\nTyped.`),
+        PARTIAL,
+      );
+    }
+
+    it("shows the text to edit, and lists its unread pages with why each failed", async () => {
+      renderText(INCOMPLETE);
       const textarea = await field();
 
       expect(textarea).toHaveValue(PARTIAL);
       expect(textarea).not.toHaveAttribute("readonly");
       expect(textarea).toHaveAccessibleDescription(expect.stringContaining(NOTE));
+      const items = within(screen.getByRole("list", { name: "Unread pages" })).getAllByRole(
+        "listitem",
+      );
+      expect(items.map((item) => item.textContent)).toEqual([
+        "Page 3 (the last read failed: the reply was cut off at 4000 output tokens)",
+        "Page 6",
+        "Page 7",
+        "Page 8",
+      ]);
     });
 
-    it("saves a page typed in, leaving the pages after it for Retry, and asks which are left", async () => {
-      server.use(rulebookHandlers.updateMarkdown.leftToRetry);
-      const sent = sentRequests();
-      const { client } = renderText(FAILED);
-      const textarea = await field();
-      const typed = PARTIAL.replace("<!-- page 3 -->", "<!-- page 3 -->\n\nScoring.");
+    it("opens the PDF at an unread page, without sending the form", async () => {
+      const { onOpenPage } = renderText(INCOMPLETE);
+      const page = await screen.findByRole("button", { name: "Page 6" });
 
-      type(textarea, typed);
+      fireEvent.click(page);
+
+      expect(onOpenPage).toHaveBeenCalledWith(6);
+      // In a form, a button of any other type sends it.
+      expect(page).toHaveAttribute("type", "button");
+    });
+
+    it.each([
+      [[3], "Saved. Pages 6 to 8 are still to read: use Retry, or type them in."],
+      [[3, 6, 7], "Saved. Page 8 is still to read: use Retry, or type it in."],
+    ])(
+      "saves pages %j typed in without asking, asks for the unread pages again and says which are left",
+      async (pages, message) => {
+        const sent = sentRequests();
+        const { client } = renderText(INCOMPLETE);
+        const typed = typedIn(...pages);
+        type(await field(), typed);
+
+        fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+        expect(await screen.findByRole("status")).toHaveTextContent(message);
+        expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+        expect(puts(sent)).toEqual([
+          { request: `PUT /api/rulebooks/${INCOMPLETE.id}/markdown`, body: { markdown: typed } },
+        ]);
+        await waitFor(() =>
+          expect(
+            sent.filter(
+              ({ request }) => request === `GET /api/rulebooks/${INCOMPLETE.id}/markdown`,
+            ),
+          ).toHaveLength(2),
+        );
+        const listed = client.getQueryData(allRulebooksQuery().queryKey);
+        expect(listed?.find((rulebook) => rulebook.id === INCOMPLETE.id)?.status).toBe(
+          "incomplete",
+        );
+      },
+    );
+
+    it("queues it once every page is typed in, with nothing left to read", async () => {
+      const { client } = renderText(INCOMPLETE);
+      type(await field(), typedIn(3, 6, 7, 8));
+
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
       await waitFor(() =>
         expect(
-          sent.filter(({ request }) => request === `GET /api/rulebooks/${FAILED.id}/markdown`),
-        ).toHaveLength(2),
+          client
+            .getQueryData(allRulebooksQuery().queryKey)
+            ?.find((rulebook) => rulebook.id === INCOMPLETE.id)?.status,
+        ).toBe("uploaded"),
       );
-      expect(sent.filter(({ request }) => request.startsWith("PUT"))).toEqual([
-        { request: `PUT /api/rulebooks/${FAILED.id}/markdown`, body: { markdown: typed } },
-      ]);
-      const listed = client.getQueryData(allRulebooksQuery().queryKey);
-      expect(listed?.find((rulebook) => rulebook.id === FAILED.id)?.status).toBe("failed");
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
     });
 
-    it("names no unread pages once it read every page, even blank ones", async () => {
-      // The parse finished, then a later step failed: its blank pages were read, so Retry
-      // won't read them again.
-      server.use(
-        http.get(url("/rulebooks/:rulebookId/markdown"), () =>
-          HttpResponse.json({ markdown: PARTIAL, unread_from: null }),
-        ),
-      );
-      renderText(FAILED);
+    it("drops the saved note once the text is edited again", async () => {
+      renderText(INCOMPLETE);
+      const textarea = await field();
+      type(textarea, typedIn(3));
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await screen.findByRole("status");
 
-      expect(await field()).toHaveValue(PARTIAL);
+      type(textarea, `${typedIn(3)}\nMore.`);
+
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    });
+
+    it("drops the unread pages and the saved note once Retry queues it", async () => {
+      const { rerender } = renderText(INCOMPLETE);
+      type(await field(), typedIn(3));
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await screen.findByRole("status");
+
+      rerender({ ...INCOMPLETE, status: "uploaded", error: null });
+
+      await waitFor(() => expect(screen.queryByRole("status")).not.toBeInTheDocument());
       expect(screen.queryByText(/Not read yet/)).not.toBeInTheDocument();
     });
 
-    it("drops the note once Retry queues the rulebook", async () => {
-      const { rerender } = renderText(FAILED);
-      await field();
+    it.each(["processing", "ready", "failed"] as const)(
+      "lists no unread pages for a rulebook %s",
+      async (status) => {
+        // As while Parse again reads every page; never once a parse finishes, but for incomplete.
+        renderText({ ...INCOMPLETE, status });
 
-      rerender({ ...FAILED, status: "uploaded", error: null });
-
-      expect(screen.queryByText(/Not read yet/)).not.toBeInTheDocument();
-    });
+        expect(await field()).toHaveValue(PARTIAL);
+        expect(screen.queryByText(/Not read yet/)).not.toBeInTheDocument();
+      },
+    );
   });
 
-  it("says the text comes once every page is parsed", async () => {
+  it("says the text comes once the rulebook is parsed", async () => {
     renderText(fixture("azul-summary.pdf"));
 
     expect(
-      await screen.findByText("The text shows here once every page is parsed."),
+      await screen.findByText("The text shows here once the rulebook is parsed."),
     ).toBeInTheDocument();
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });

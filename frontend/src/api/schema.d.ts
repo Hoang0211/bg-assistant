@@ -173,16 +173,16 @@ export interface paths {
         };
         /**
          * Get Rulebook Markdown
-         * @description Return the rulebook's Markdown, or null while a parse is still to come; a failed parse's
-         *     has an empty line for each page it didn't reach, from `unread_from` on.
+         * @description Return the rulebook's Markdown, or null while its first parse is still to come, and the
+         *     pages still unread, each with why the last try at it failed.
          */
         get: operations["get_rulebook_markdown_api_rulebooks__rulebook_id__markdown_get"];
         /**
          * Update Rulebook Markdown
          * @description Replace the rulebook's Markdown and queue it, so its chunks are rebuilt from it for free.
          *
-         *     A failed parse's unread pages left empty at the end aren't stored: the rulebook stays failed,
-         *     unqueued, for Retry to read them.
+         *     With a page left empty, it's incomplete instead, unqueued, and not searched until every page
+         *     is typed in or read by Retry.
          */
         put: operations["update_rulebook_markdown_api_rulebooks__rulebook_id__markdown_put"];
         post?: never;
@@ -205,8 +205,8 @@ export interface paths {
          * Queue Rulebook Ingestion
          * @description Queue the rulebook to be ingested again.
          *
-         *     Its stored Markdown is reused, or finished from the first missing page, so only pages not yet
-         *     parsed are paid for; with `reparse`, the model reads every page again.
+         *     Its stored Markdown is reused, and only its unread pages are read, so only those are paid
+         *     for; with `reparse`, its text and chunks are cleared now and the model reads every page again.
          */
         post: operations["queue_rulebook_ingestion_api_rulebooks__rulebook_id__ingest_post"];
         delete?: never;
@@ -715,16 +715,16 @@ export interface components {
         };
         /**
          * RulebookMarkdown
-         * @description A rulebook's Markdown, with a `<!-- page N -->` line before each page.
+         * @description A rulebook's Markdown, with a `<!-- page N -->` line before each page, and under it the
+         *     page's text, `<!-- blank -->` for a blank page, or nothing for a page still unread.
          *
-         *     Null while a parse is still to come. A failed rulebook whose parse never finished has the
-         *     pages it has, and an empty line for each page left, to type in or have Retry read.
+         *     Null while the first parse is still to come.
          */
         RulebookMarkdown: {
             /** Markdown */
             markdown: string | null;
-            /** Unread From */
-            unread_from: number | null;
+            /** Unread Pages */
+            unread_pages: components["schemas"]["UnreadPage"][];
         };
         /**
          * RulebookMarkdownUpdate
@@ -753,6 +753,8 @@ export interface components {
             /** Error */
             error: string | null;
             parse_report: components["schemas"]["ParseReportRead"] | null;
+            /** Unread Page Count */
+            unread_page_count: number;
             /**
              * Created At
              * Format: date-time
@@ -769,7 +771,7 @@ export interface components {
          * @description Where a rulebook is in the ingestion pipeline.
          * @enum {string}
          */
-        RulebookStatus: "uploaded" | "processing" | "ready" | "failed";
+        RulebookStatus: "uploaded" | "processing" | "ready" | "incomplete" | "failed";
         /**
          * RulebookUpdate
          * @description Body for renaming a rulebook or moving it to another game; send only what changes.
@@ -809,6 +811,16 @@ export interface components {
             args: {
                 [key: string]: unknown;
             };
+        };
+        /**
+         * UnreadPage
+         * @description A page with nothing under its line yet, for Retry to read or to be typed in.
+         */
+        UnreadPage: {
+            /** Page */
+            page: number;
+            /** Reason */
+            reason: string | null;
         };
         /** ValidationError */
         ValidationError: {
