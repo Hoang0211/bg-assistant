@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Board Game Assistant API</title>
+    <style>
+      body {
+        margin: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- openapi.json is copied in from frontend/ when the site is built (see ci.yml). -->
+    <redoc spec-url="openapi.json" disable-telemetry="true"></redoc>
+    <script
+      type="module"
+      src="https://cdn.jsdelivr.net/npm/redoc@3.4.1/bundles/redoc.standalone.js"
+      integrity="sha384-HPATjpIiwv385zekFrf5Iz+s6tkk0zOmUjtM5CAV7L7Nsc+Y2lIcz8Yk2beZ+VJV"
+      crossorigin="anonymous"
+    ></script>
+  </body>
+</html>

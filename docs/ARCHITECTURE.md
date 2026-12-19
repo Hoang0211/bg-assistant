@@ -104,6 +104,8 @@ bg-assistant/
 │  ├─ .storybook/         main.ts, preview.tsx
 │  └─ package.json, next.config.ts, playwright.config.ts, vitest.config.mts, Dockerfile
 ├─ docs/                  ARCHITECTURE.md, diagrams and screenshots
+├─ site/                  the docs site's landing page and API reference (Redoc), published to
+│                         GitHub Pages with the Storybook build
 ├─ docker-compose.yml     db (pgvector), backend, frontend
 ├─ docker-compose.e2e.yml its override for the e2e tests' stack
 ├─ justfile               every development command
@@ -297,6 +299,11 @@ Tests are written with each feature, not at the end. A milestone is done only wh
   4. **e2e:** `just e2e`, which starts the tests' own stack in containers and runs Playwright; on failure, print container logs and upload traces
 
   The backend and e2e jobs restore a cache of the Hugging Face embedding model, keyed on the lock file and the config, and download it on a miss.
+
+- **Docs site:** on a push to `main`, once the four jobs pass, a fifth, **pages**, publishes a static site to GitHub Pages (`https://hoang0211.github.io/bg-assistant/`), so the site only ever shows code that passed CI. Nothing on it calls a backend:
+  - `/`: the landing page from `site/index.html`, linking to the two below and the repository.
+  - `/storybook/`: the Storybook build, running on the MSW mocks. It opens on a welcome page (`src/introduction.mdx`): what the app is, how the sidebar is grouped, and links to the stories worth a look. Its mock service worker is registered from beside `iframe.html` (`.storybook/preview.tsx`), since a site in a subfolder has no `/mockServiceWorker.js` at its root.
+  - `/api/`: Redoc (a pinned version from jsDelivr, checked with an integrity hash, telemetry off), reading a copy of the committed `frontend/openapi.json`. It's read-only: no requests can be sent from it.
 
 ## Milestones
 

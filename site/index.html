@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Board Game Assistant</title>
+    <meta
+      name="description"
+      content="A local RAG app for board game rules: its component library and API reference."
+    />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --text: #1f2328;
+        --muted: #59636e;
+        --border: #d1d9e0;
+        --card: #f6f8fa;
+        --link: #0969da;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --text: #f0f6fc;
+          --muted: #9198a1;
+          --border: #3d444d;
+          --card: #151b23;
+          --link: #4493f8;
+        }
+      }
+      body {
+        margin: 0;
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        line-height: 1.5;
+        color: var(--text);
+      }
+      main {
+        max-width: 44rem;
+        margin: 0 auto;
+        padding: 4rem 1.5rem;
+      }
+      h1 {
+        margin: 0 0 0.5rem;
+        font-size: 2rem;
+      }
+      .lead {
+        margin: 0 0 2.5rem;
+        color: var(--muted);
+        font-size: 1.125rem;
+      }
+      ul {
+        display: grid;
+        gap: 1rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      a {
+        color: var(--link);
+      }
+      li a {
+        display: block;
+        padding: 1rem 1.25rem;
+        border: 1px solid var(--border);
+        border-radius: 0.5rem;
+        background: var(--card);
+        text-decoration: none;
+      }
+      li a:hover,
+      li a:focus-visible {
+        border-color: var(--link);
+      }
+      li strong {
+        display: block;
+        font-size: 1.125rem;
+      }
+      li span {
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Board Game Assistant</h1>
+      <p class="lead">
+        Add board games with their rulebook PDFs, then ask rules questions and get answers with
+        page citations, or get recommendations from your own library. Next.js, FastAPI, Postgres
+        with pgvector, OpenAI and LangGraph.
+      </p>
+      <ul>
+        <li>
+          <a href="storybook/">
+            <strong>Component library</strong>
+            <span>
+              Storybook: every screen and component in each of its states, running on mock data.
+            </span>
+          </a>
+        </li>
+        <li>
+          <a href="api/">
+            <strong>API reference</strong>
+            <span>The backend's endpoints and schemas, read from its OpenAPI schema.</span>
+          </a>
+        </li>
+        <li>
+          <a href="https://github.com/Hoang0211/bg-assistant">
+            <strong>Source code</strong>
+            <span>The repository, with the README and the architecture notes.</span>
+          </a>
+        </li>
+      </ul>
+    </main>
+  </body>
+</html>
