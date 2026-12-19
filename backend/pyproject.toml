@@ -86,6 +86,9 @@ env = [
 [tool.coverage.run]
 source = ["app"]
 branch = true
+# SQLAlchemy's async code switches greenlets, and without this, coverage misses the lines of a
+# route that run after its first database call.
+concurrency = ["greenlet", "thread"]
 
 [tool.coverage.report]
 fail_under = 80

@@ -438,7 +438,7 @@ describe("ChatView", () => {
   });
 
   it("offers to try again when the chat couldn't load", async () => {
-    server.use(http.get(url("/chat/:conversationId"), () => HttpResponse.error()));
+    server.use(chatHandlers.get.unreachable);
     renderView(<ChatView conversationId={ROBBER} />);
 
     expect(await screen.findByText("Couldn't load this chat")).toBeInTheDocument();

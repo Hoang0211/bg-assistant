@@ -243,6 +243,17 @@ export const NotFound: Story = {
   },
 };
 
+/** The chat couldn't be loaded: the reason, and a way to try again. */
+export const Unreachable: Story = {
+  beforeEach({ msw }) {
+    msw.use(chatHandlers.get.unreachable);
+  },
+  async play({ canvas }) {
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("Couldn't load this chat");
+    await expect(canvas.getByRole("button", { name: "Try again" })).toBeVisible();
+  },
+};
+
 /** A new chat: the game to choose, and the box for the first message. */
 export const NewChat: Story = {
   render: () => <NewChatView />,
