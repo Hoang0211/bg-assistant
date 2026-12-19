@@ -91,7 +91,10 @@ test("a save that leaves a page empty makes the rulebook incomplete, and Retry r
   await expect(
     page.getByText("1 of 3 pages isn't read yet, so it can't be searched."),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: "Page 2" })).toBeVisible();
+  // An unread page opens the PDF tab at that page.
+  await page.getByRole("button", { name: "Page 2" }).click();
+  await expect(page.getByText("Page 2 of 3")).toBeVisible();
+  await expect(page).toHaveURL(`/rulebooks/${rulebook.id}?page=2`);
 
   await page.getByRole("button", { name: "Retry: read 1 page" }).click();
 
