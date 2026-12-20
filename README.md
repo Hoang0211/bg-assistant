@@ -66,7 +66,7 @@ Every change to parsing, chunking, search or the chat was measured against a fix
 
 | Measure | How | Result |
 |---|---|---|
-| Retrieval | The chat's search for each question; a hit is a chunk holding a phrase of the answer | Recall@5 0.96 (from 0.89), Recall@8 0.99, MRR 0.86 (from 0.79) |
+| Retrieval | The chat's search for each question; a hit is a chunk holding a phrase of the answer | Recall@5 0.96 (from 0.89: 0.90 with the table rule, then 0.96 with the reranker), Recall@8 0.99, MRR 0.86 (from 0.79) |
 | Chat answers | Each question through the real chat graph, graded by a stronger model (`gpt-6.1-sol`) against the reference answer | 29 of 30 correct (from 27); all 30 supported by the excerpts the chat found |
 | Chat behaviour | 11 scenarios: asking which game or expansions, switching game by name, offering a web search when the rulebook falls short | 11 of 11 |
 | Routing | 44 labelled messages, including follow-ups and answers to the chat's own questions | 44 of 44 |
